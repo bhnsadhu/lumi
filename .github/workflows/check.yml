@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   verify:
+    if: github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -31,20 +32,15 @@ jobs:
       - run: npm run test:e2e
       - run: npm run test:accounts
       - uses: actions/configure-pages@v5
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.LUMI_PAGES_UPLOADS == 'enabled'
       - uses: actions/upload-pages-artifact@v3
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.LUMI_PAGES_UPLOADS == 'enabled'
         with:
           path: dist
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: browser-test-results
-          path: test-results/
-          retention-days: 7
+          retention-days: 1
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.LUMI_PAGES_UPLOADS == 'enabled'
     needs: verify
     runs-on: ubuntu-latest
     permissions:

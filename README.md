@@ -135,7 +135,7 @@ npm run test:accounts
 
 [.env.example](.env.example) lists the four public client settings. Leave them blank for guest mode; database credentials and signing keys never belong in `VITE_` settings. The account browser suite supplies its own isolated fixture and needs no cloud credentials.
 
-Pushes to `main` run the [verification workflow](.github/workflows/check.yml) before publishing the guest preview. Native builds use the user-installed Capacitor CLI and Fastlane; see [iPhone release preparation](docs/ios-release.md). No lane automatically submits a build for review.
+Pushes to `main` run the [verification workflow](.github/workflows/check.yml) while the repository is public. New hosted artifact uploads are paused until a zero-dollar storage cap is verified; the current preview stays live. See [cost controls](docs/costs.md). Native builds use the user-installed Capacitor CLI and Fastlane; see [iPhone release preparation](docs/ios-release.md). No lane automatically submits a build for review.
 
 ## Project structure
 

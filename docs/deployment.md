@@ -2,7 +2,7 @@
 
 ## Live guest site
 
-[Lumi](https://lumi.bhanusadhu.com) is a static GitHub Pages site from this public repository. The [workflow](../.github/workflows/check.yml) checks the client, server, license bundle and browser flows before publishing the main branch’s `dist` directory. The Pages build omits the [account configuration](../src/lib/account-config.ts). On December 13, 2026, the live site returned HTTPS 200 and the You screen showed guest library controls without sign-in or registration.
+[Lumi](https://lumi.bhanusadhu.com) is a static GitHub Pages site from this public repository. The [workflow](../.github/workflows/check.yml) checks the client, server, license bundle and browser flows. New artifact uploads and automatic Pages publishing are paused until a zero-dollar storage spending cap is verified; see [costs](costs.md). The last checked deployment remains live. The Pages build omits the [account configuration](../src/lib/account-config.ts). On December 13, 2026, the live site returned HTTPS 200 and the You screen showed guest library controls without sign-in or registration.
 
 The CNAME for `lumi.bhanusadhu.com` points to `bhnsadhu.github.io`. GitHub handles HTTPS. Hash navigation keeps shared rankings out of the server path. Bounded catalog searches go directly from the client to Wikidata. The bundled catalog and manual entry remain available during search outages.
 
