@@ -1,2 +1,2 @@
 app_identifier("com.bhanusadhu.lumi")
-team_id(ENV["APPLE_TEAM_ID"]) if ENV["APPLE_TEAM_ID"]
+team_id(ENV.fetch("APPLE_TEAM_ID", "VH6X2K68WX"))

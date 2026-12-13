@@ -1,4 +1,5 @@
 require "shellwords"
+require "tempfile"
 
 default_platform(:ios)
 skip_docs
@@ -43,7 +44,7 @@ platform :ios do
 
   desc "Create a signed archive using the configured Apple team"
   lane :archive do
-    team = required_value("APPLE_TEAM_ID")
+    team = ENV.fetch("APPLE_TEAM_ID", "VH6X2K68WX")
     UI.user_error!("APPLE_TEAM_ID must be a ten-character Apple team ID") unless team.match?(/\A[A-Z0-9]{10}\z/)
     prepare
     build_app(
@@ -52,7 +53,9 @@ platform :ios do
       clean: true,
       export_method: "app-store-connect",
       export_team_id: team,
-      xcargs: "DEVELOPMENT_TEAM=#{team}",
+      xcargs: "-allowProvisioningUpdates DEVELOPMENT_TEAM=#{team}",
+      export_xcargs: "-allowProvisioningUpdates",
+      archive_path: File.join(PROJECT_ROOT, "ios/build/Lumi.xcarchive"),
       output_directory: File.join(PROJECT_ROOT, "ios/build"),
       output_name: "Lumi.ipa"
     )
@@ -60,15 +63,36 @@ platform :ios do
 
   desc "Build and upload to TestFlight; do not invite or distribute to testers"
   lane :beta do
-    api = apple_api
     archive
-    upload_to_testflight(
-      api_key: api,
-      ipa: File.join(PROJECT_ROOT, "ios/build/Lumi.ipa"),
-      skip_submission: true,
-      skip_waiting_for_build_processing: true,
-      distribute_external: false
-    )
+    if ENV["APP_STORE_CONNECT_KEY_ID"]
+      upload_to_testflight(
+        api_key: apple_api,
+        ipa: File.join(PROJECT_ROOT, "ios/build/Lumi.ipa"),
+        skip_submission: true,
+        skip_waiting_for_build_processing: true,
+        distribute_external: false
+      )
+    else
+      team = ENV.fetch("APPLE_TEAM_ID", "VH6X2K68WX")
+      Tempfile.create(["lumi-upload", ".plist"]) do |file|
+        file.write(<<~PLIST)
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>#{team}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><true/>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+        PLIST
+        file.flush
+        sh("xcodebuild", "-exportArchive", "-archivePath",
+           File.join(PROJECT_ROOT, "ios/build/Lumi.xcarchive"),
+           "-exportOptionsPlist", file.path, "-allowProvisioningUpdates")
+      end
+    end
   end
 
   desc "Upload a signed build to App Store Connect for release preparation"

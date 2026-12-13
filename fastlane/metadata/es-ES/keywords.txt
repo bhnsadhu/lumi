@@ -1,0 +1,1 @@
+cine,lista,pendientes,favoritas,estrenos,recomendaciones,diario,streaming,valoraciones,comparar

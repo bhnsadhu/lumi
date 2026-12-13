@@ -1,0 +1,1 @@
+cinéma,liste,favoris,sorties,conseils,streaming,carnet,avis,comparaison,sélection,découverte

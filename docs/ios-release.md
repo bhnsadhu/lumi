@@ -20,9 +20,11 @@ Fastlane 2.243.0 is the tested version. Homebrew manages its Ruby runtime and ma
 
 ## Signing and TestFlight
 
-In Xcode, add the existing Apple Developer account and select its development team for the App target. Register the bundle identifier and create the App Store Connect record. Configure an App Store distribution certificate and provisioning profile through Xcode. The lanes use existing signing material; they do not revoke certificates or change another app's signing setup.
+The existing paid Apple developer team is selected in the Xcode project. A signed archive and App Store distribution export have been verified. Xcode automatic signing may create the required Lumi provisioning profile. The lanes do not revoke certificates or change another app's signing setup. The account holder must accept any updated Apple agreements before Apple permits distribution signing.
 
-Keep the App Store Connect team API key outside the repository, for example in a private directory under `~/.config/lumi/`. Provide these environment variables locally:
+Create the App Store Connect app record for `com.bhanusadhu.lumi` before uploading. The beta lane can use the existing Xcode account without an API key. For repeatable headless uploads on another machine, the optional API-key path below is supported.
+
+If using an API key, keep the App Store Connect team API key outside the repository, for example in a private directory under `~/.config/lumi/`. Provide these environment variables locally:
 
 ```sh
 export APPLE_TEAM_ID='your team ID'
@@ -32,7 +34,7 @@ export APP_STORE_CONNECT_KEY_PATH='/absolute/path/to/private-key.p8'
 fastlane ios beta
 ```
 
-The beta lane archives and uploads without inviting testers or distributing externally. App Store Connect processing may continue after upload. Increment the build number in Xcode before each subsequent upload. Never commit a key, certificate, provisioning profile or generated archive.
+Run `fastlane ios beta` with the configured Xcode account, or supply the API-key variables above. The beta lane archives and uploads without inviting testers or distributing externally. App Store Connect processing may continue after upload. Increment the build number in Xcode before each subsequent upload. Never commit a key, certificate, provisioning profile or generated archive.
 
 ## Before App Store submission
 
