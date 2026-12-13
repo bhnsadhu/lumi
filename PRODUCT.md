@@ -4,50 +4,43 @@
 
 ## Platform
 
-web
+iPhone-first web app, with a bundled Capacitor iOS app for Xcode and future App Store release.
 
 ## Confirmed brief
 
-Lumi is a movie discovery and ranking app inspired by Beli. The name and the focus on movies are confirmed. The implementation choices below are initial assumptions for this first version, not additional user requirements.
+Lumi brings Beli-style personal ranking and social discovery to movies. Its visual direction takes cues from Beacons’ current product and iPhone interfaces. The founder intends to grow Lumi into a lasting business; the first release should establish usefulness before monetization. No money may be spent on this work, and no paid service may be added. Tested changes go to main throughout development.
 
-## Users and purpose
+## People and purpose
 
-Initial assumption: people who enjoy movies want to remember what they have seen, put their favorites in order, and keep a useful list of what to watch next. Comparing two familiar movies is the core ranking interaction.
-
-## Stack
-
-Initial implementation: React, TypeScript, and Vite. The app ships as static files and stores personal changes in the current browser. A backend, authentication provider, and movie-data credentials have not been supplied.
+After watching a film, remember how it compares with films you know. Before movie night, find something saved that fits your time. A friend can open a shared ranking and save a recommendation without creating an account.
 
 ## Primary workflows
 
-- Discover movies, search the catalog, and open a movie for more detail.
-- Save and remove movies from a personal watchlist.
-- Mark a movie watched and compare it with previously ranked movies to find its place in a personal ranking.
-- Revisit the ranked list and the watchlist after a reload.
-- Explore an explicitly labeled sample friends feed to understand the social experience.
+1. Find a film through the starter selection, multilingual public search or manual entry.
+2. Bookmark it for later, or choose liked, okay or disliked and place it through comparisons.
+3. Filter a watchlist by genre and runtime; rank a watched film to remove its bookmark.
+4. Share a snapshot of up to ten public movie titles. Compare the order of films both viewers ranked.
+5. Export a private library backup and restore it on another browser or the native app.
 
-## Capabilities and constraints
+## Boundaries
 
-- Local changes persist in the current browser; they do not synchronize between devices or people.
-- Sample social activity must stay distinguishable from a live account or real friends.
-- Film facts and imagery should identify their actual films. Personal scores express the user's ordering and must not be presented as critic or audience ratings.
-- A movie appears at most once in each personal collection. Ranking it as watched removes it from the watchlist.
-- Search, filtering, and local ranking must not require a server request for each interaction.
-- Accounts, live follows, shared reviews, and a comprehensive remote catalog remain open product decisions.
-- All web builds include crawler rules that block named automated crawlers and query-string routes. Any Vercel deployment also needs the approved crawler-deny setting.
+- Personal libraries start empty. Samples cannot appear as the viewer’s own history.
+- A ranked film occurs once and is absent from the watchlist. Cancelled comparisons leave both collections intact.
+- Position is personal; Lumi does not fabricate critic scores or precise preference ratings.
+- Notes and reactions remain private. Shared links contain only public film identifiers and their order.
+- Data stays in browser or app storage. There is no account service, automatic synchronization or real-time social network.
+- The interface supports English, Spanish and French. Wikidata search may return additional title languages, with coverage varying by film.
+- Public search is free and unauthenticated. It must be bounded, cancellable and recoverable through manual entry.
+- Unknown facts remain unknown. Zero runtime must never be shown as a factual duration.
+- Native and browser libraries are separate. Export and restore are the explicit migration path.
+- Site pages have no maker credits or developer-repository links. Help and privacy remain accessible.
 
 ## Product principles
 
-1. Make the next action obvious: watch later, or rank something already watched.
-2. Use comparisons to build a meaningful personal order.
-3. Keep saving and removing forgiving, with visible feedback.
-4. Give film artwork and titles enough space to be recognized.
-5. Describe the actual data and storage behavior plainly.
+Give the next action a clear place. Keep repeated decisions quick. Make mistakes reversible. Describe data and recommendation behavior honestly. Design for touch first and preserve keyboard, screen-reader and zoom access.
 
-## Accessibility and inclusion
+## Release constraints
 
-Initial implementation target: keyboard-operable controls, visible focus, sufficient contrast, useful text alternatives, accessible dialogs, reduced-motion support, and responsive layouts that retain usable touch targets. Real-device touch behavior must be checked separately from desktop emulation.
+The web release is static on GitHub Pages under lumi.bhanusadhu.com. No request starts a server function or database query. Named crawler blocks and query-route exclusions ship in robots.txt. The unused Vercel project retains its crawler-deny setting and has automatic deployments disconnected to avoid metered builds.
 
-## Brand commitments
-
-The product is named Lumi. Project pages and documentation carry no maker credits. The visual choices in `docs/design.md` are the first implementation direction and can evolve with the product.
+The native shell uses the same production assets locally. App Store release still needs signing, a reviewed listing, physical-device checks and verified artwork rights. Fastlane prepares builds and uploads; it does not establish approval. See [release preparation](docs/ios-release.md), [product decisions](docs/product-decisions.md) and [business direction](docs/business.md).

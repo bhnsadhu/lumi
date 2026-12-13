@@ -1,83 +1,124 @@
-import { movies, type Movie } from "./movies";
+import { getMovie, isRemoteMovie, movies, registerMovie, validateMovie, type Movie } from "./movies";
+
+export const reactions = ["liked", "okay", "disliked"] as const;
+export type Reaction = typeof reactions[number];
 
 export type Library = {
   ranked: string[];
+  reactions: Record<string, Reaction>;
   watchlist: string[];
   notes: Record<string, string>;
   likes: string[];
   following: string[];
+  movies?: Movie[];
 };
 
 export const LIBRARY_STORAGE_KEY = "lumi-library-v1";
 
-export const DEFAULT_LIBRARY: Library = {
-  ranked: [
-    "parasite",
-    "whiplash",
-    "arrival",
-    "the-grand-budapest-hotel",
-    "aftersun",
-    "the-truman-show",
-  ],
-  watchlist: ["past-lives", "perfect-days", "dune-part-two"],
-  notes: {},
-  likes: [],
-  following: ["maya", "alex", "sophie"],
-};
-
-const movieIds = new Set(movies.map((movie) => movie.id));
-
-function copyDefaultLibrary(): Library {
-  return {
-    ranked: [...DEFAULT_LIBRARY.ranked],
-    watchlist: [...DEFAULT_LIBRARY.watchlist],
-    notes: { ...DEFAULT_LIBRARY.notes },
-    likes: [...DEFAULT_LIBRARY.likes],
-    following: [...DEFAULT_LIBRARY.following],
-  };
+export function emptyLibrary(): Library {
+  return { ranked: [], reactions: {}, watchlist: [], notes: {}, likes: [], following: [] };
 }
+
+export const DEFAULT_LIBRARY = emptyLibrary();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function uniqueStrings(value: unknown, fallback: string[]): string[] {
-  if (!Array.isArray(value)) return [...fallback];
+function uniqueStrings(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
   return [...new Set(value.filter((item): item is string =>
     typeof item === "string" && item.length > 0 && item.length <= 200,
   ))];
 }
 
-function sanitizeLibrary(value: unknown): Library {
-  if (!isRecord(value)) return copyDefaultLibrary();
+const staticIds = new Set(movies.map((movie) => movie.id));
 
-  const ranked = uniqueStrings(value.ranked, DEFAULT_LIBRARY.ranked)
-    .filter((id) => movieIds.has(id));
+function sanitizeLibrary(value: unknown): Library {
+  if (!isRecord(value)) return emptyLibrary();
+  const extra = new Map<string, Movie>();
+  if (Array.isArray(value.movies)) {
+    for (const entry of value.movies) {
+      const movie = validateMovie(entry);
+      if (movie && isRemoteMovie(movie)) extra.set(movie.id, movie);
+    }
+  }
+  const knownMovie = (id: string) => staticIds.has(id) || extra.has(id);
+  const ranked = uniqueStrings(value.ranked).filter(knownMovie);
   const rankedIds = new Set(ranked);
-  const watchlist = uniqueStrings(value.watchlist, DEFAULT_LIBRARY.watchlist)
-    .filter((id) => movieIds.has(id) && !rankedIds.has(id));
+  const watchlist = uniqueStrings(value.watchlist)
+    .filter((id) => knownMovie(id) && !rankedIds.has(id));
   const notes = Object.fromEntries(
     Object.entries(isRecord(value.notes) ? value.notes : {})
-      .filter(([id, note]) => movieIds.has(id) && typeof note === "string")
+      .filter(([id, note]) => knownMovie(id) && typeof note === "string")
       .map(([id, note]) => [id, (note as string).slice(0, 4_000)]),
   );
 
+  // Preserve old positions without assigning anyone a reaction they didn't choose.
+  const savedReactions = isRecord(value.reactions) ? value.reactions : {};
+  const validReactions: Library["reactions"] = {};
+  let previous = 0;
+  for (const id of ranked) {
+    const index = reactions.indexOf(savedReactions[id] as Reaction);
+    if (index < previous) continue;
+    validReactions[id] = reactions[index];
+    previous = index;
+  }
+
+  const referenced = new Set([...ranked, ...watchlist, ...Object.keys(notes)]);
+  const metadata = [...extra.values()].filter((movie) => referenced.has(movie.id));
   return {
     ranked,
+    reactions: validReactions,
     watchlist,
     notes,
-    likes: uniqueStrings(value.likes, DEFAULT_LIBRARY.likes),
-    following: uniqueStrings(value.following, DEFAULT_LIBRARY.following),
+    likes: uniqueStrings(value.likes),
+    following: uniqueStrings(value.following),
+    ...(metadata.length ? { movies: metadata } : {}),
   };
+}
+
+export function serializeLibrary(library: Library): string {
+  const ids = new Set([...library.ranked, ...library.watchlist, ...Object.keys(library.notes)]);
+  // Confirmed backups supply their own metadata before the registry is hydrated.
+  const imported = new Map(library.movies?.map((movie) => [movie.id, movie]));
+  const metadata = [...ids].filter((id) => isRemoteMovie(id)).map((id) => imported.get(id) ?? getMovie(id))
+    .filter((movie): movie is Movie => !!movie);
+  return JSON.stringify(sanitizeLibrary({ ...library, movies: metadata }));
+}
+
+/** Register imported metadata only after the user confirms replacement. */
+export function hydrateLibrary(library: Library): Library {
+  library.movies?.forEach((movie) => registerMovie(movie));
+  return library;
+}
+
+/** Reject incomplete backups instead of replacing an existing library with partial data. */
+export function parseBackup(json: string): Library {
+  const value: unknown = JSON.parse(json);
+  if (!isRecord(value) || !isRecord(value.notes)) throw new Error("Invalid backup");
+  const parsed = sanitizeLibrary(value);
+  for (const field of ["ranked", "watchlist", "likes", "following"] as const) {
+    if (!Array.isArray(value[field]) || parsed[field].length !== value[field].length) {
+      throw new Error("Invalid " + field);
+    }
+  }
+  for (const field of ["notes", "reactions"] as const) {
+    const input = field === "reactions" && value.reactions === undefined ? {} : value[field];
+    if (!isRecord(input) || Object.entries(input).some(([id, entry]) => parsed[field][id] !== entry)) {
+      throw new Error("Invalid " + field);
+    }
+  }
+  return parsed;
 }
 
 /** Storage can be blocked, unavailable during rendering, or contain older data. */
 export function readLibrary(): Library {
   try {
     const stored = globalThis.localStorage?.getItem(LIBRARY_STORAGE_KEY);
-    return stored ? sanitizeLibrary(JSON.parse(stored)) : copyDefaultLibrary();
+    return stored ? hydrateLibrary(sanitizeLibrary(JSON.parse(stored))) : emptyLibrary();
   } catch {
-    return copyDefaultLibrary();
+    return emptyLibrary();
   }
 }
 
@@ -87,7 +128,7 @@ export function saveLibrary(library: Library): boolean {
     if (!globalThis.localStorage) return false;
     globalThis.localStorage.setItem(
       LIBRARY_STORAGE_KEY,
-      JSON.stringify(sanitizeLibrary(library)),
+      serializeLibrary(library),
     );
     return true;
   } catch {
@@ -105,12 +146,55 @@ export function insertRanking(ranked: string[], movieId: string, index: number):
   return next;
 }
 
-/** A relative position from 10.0 to 6.0, not an independently assigned movie rating. */
-export function rankScore(index: number, total: number): string {
-  if (!Number.isInteger(index) || !Number.isInteger(total) || total < 1 || index < 0 || index >= total) {
-    return "—";
+export interface Range {
+  low: number;
+  high: number;
+}
+
+/** A half-open range of opponents. Older movies without reactions keep their order. */
+export function rankingRange(library: Library, id: string, reaction: Reaction): Range {
+  const other = library.ranked.filter((movie) => movie !== id);
+  const bucket = reactions.indexOf(reaction);
+  let low = 0;
+  let high = other.length;
+  for (const [index, movie] of other.entries()) {
+    const otherBucket = reactions.indexOf(library.reactions[movie]);
+    if (otherBucket < 0) continue;
+    if (otherBucket < bucket) low = index + 1;
+    if (otherBucket > bucket) {
+      high = index;
+      break;
+    }
   }
-  return (total === 1 ? 10 : 10 - (index / (total - 1)) * 4).toFixed(1);
+  return { low, high };
+}
+
+export function midpoint(range: Range): number {
+  return Math.floor((range.low + range.high) / 2);
+}
+
+export function compareNext(range: Range, preferNew: boolean): Range {
+  const middle = midpoint(range);
+  return preferNew ? { ...range, high: middle } : { ...range, low: middle + 1 };
+}
+
+export function rankMovie(library: Library, id: string, reaction: Reaction, index: number): Library {
+  const range = rankingRange(library, id, reaction);
+  const position = Math.min(range.high, Math.max(range.low, index));
+  return {
+    ...library,
+    ranked: insertRanking(library.ranked, id, position),
+    reactions: { ...library.reactions, [id]: reaction },
+    watchlist: library.watchlist.filter((movie) => movie !== id),
+  };
+}
+
+export function unrankMovie(library: Library, id: string): Library {
+  const reactions = { ...library.reactions };
+  delete reactions[id];
+  return {
+    ...library, reactions, ranked: library.ranked.filter((movie) => movie !== id),
+  };
 }
 
 /** Percentage of shared movie pairs whose relative order agrees in both lists. */
@@ -135,7 +219,8 @@ export function getRecommendations(library: Library): Movie[] {
   const rankedIds = new Set(library.ranked);
   const genres = new Map<string, number>();
   library.ranked.forEach((id, index) => {
-    const movie = movies.find((item) => item.id === id);
+    if (library.reactions[id] && library.reactions[id] !== "liked") return;
+    const movie = getMovie(id);
     if (!movie || movie.genres.length === 0) return;
     const weight = 1 + 2 * (1 - index / Math.max(1, library.ranked.length - 1));
     for (const genre of movie.genres) {

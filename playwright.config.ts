@@ -18,10 +18,21 @@ export default defineConfig({
   projects: [
     {
       name: "chrome",
+      testMatch: "lumi.spec.ts",
       use: {
         ...devices["Desktop Chrome"],
         channel: process.env.CI ? undefined : "chrome",
         viewport: { width: 1440, height: 960 },
+      },
+    },
+    {
+      name: "iphone",
+      testMatch: "iphone.spec.ts",
+      use: {
+        ...devices["iPhone 13"],
+        browserName: "webkit",
+        viewport: { width: 390, height: 844 },
+        screen: { width: 390, height: 844 },
       },
     },
   ],

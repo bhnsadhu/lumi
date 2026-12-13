@@ -1,419 +1,431 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import type { Library } from "../src/lib/library";
 
-const storageKey = "lumi-library-v1";
-const browserErrors = new WeakMap<Page, string[]>();
+function button(scope: Page | Locator, name: string) {
+  // Film buttons include the year and runtime after the title when available.
+  return scope.getByRole("button", { name, exact: !/^(View |I prefer )/.test(name) });
+}
 
-async function openSearch(page: Page) {
-  await page.getByRole("button", { name: "Log a film", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Find your next story." });
-  await expect(dialog).toBeVisible();
-  return dialog;
+function dialog(page: Page, name: string) {
+  return page.getByRole("dialog", { name, exact: true });
+}
+
+async function library(page: Page): Promise<Library | null> {
+  return page.evaluate(() => JSON.parse(localStorage.getItem("lumi-library-v1") || "null"));
+}
+
+async function search(page: Page, title: string, ranking = false) {
+  const action = ranking ? "Rank movie" : "Search movies";
+  await button(page, action).first().click();
+  const sheet = dialog(page, action);
+  await sheet.getByRole("textbox", { name: "Search movies" }).fill(title);
+  return sheet;
 }
 
 async function openFilm(page: Page, title: string) {
-  const search = await openSearch(page);
-  await search.getByRole("textbox", { name: "Search films" }).fill(title);
-  await search
-    .locator(".search-result")
-    .filter({ has: page.getByText(title, { exact: true }) })
-    .click();
-  const detail = page.getByRole("dialog", { name: title, exact: true });
-  await expect(detail).toBeVisible();
-  return detail;
+  const sheet = await search(page, title);
+  await button(sheet, "View " + title).click();
+  const film = dialog(page, title);
+  await expect(film).toBeVisible();
+  return film;
 }
 
-async function readSavedLibrary(page: Page) {
-  return page.evaluate(
-    (key) => JSON.parse(localStorage.getItem(key) || "{}"),
-    storageKey,
-  );
+async function react(page: Page, title: string, choice = "Liked it") {
+  const sheet = await search(page, title, true);
+  await button(sheet, "View " + title).click();
+  await button(dialog(page, "How was it?"), choice).click();
 }
 
+async function save(page: Page, title: string) {
+  await button(page, "Save " + title + " to watchlist").click();
+  await expect(button(page, "Remove " + title + " from watchlist")).toHaveAttribute("aria-pressed", "true");
+}
+
+const browserErrors = new WeakMap<Page, string[]>();
 test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
   browserErrors.set(page, errors);
   page.on("pageerror", (error) => errors.push(error.message));
+  // Keep local workflows repeatable when the public search provider is down.
+  await page.route("https://*.wikidata.org/**", (route) => route.abort());
   await page.goto("/");
-  await expect(
-    page.getByRole("heading", { name: "Your next great watch." }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Seen any of these?" })).toBeVisible();
 });
 
-test("mobile film actions stay below artwork for short and long descriptions", async ({
-  page,
-}) => {
-  for (const width of [320, 390]) {
-    await page.setViewportSize({ width, height: 844 });
-    for (const title of [
-      "Everything Everywhere All at Once",
-      "Interstellar",
-      "Spirited Away",
-    ]) {
-      const detail = await openFilm(page, title);
-      const poster = await detail.locator(".film-detail > img").boundingBox();
-      const actions = await detail.locator(".detail-actions").boundingBox();
-      expect(poster).not.toBeNull();
-      expect(actions).not.toBeNull();
-      expect(actions!.y).toBeGreaterThanOrEqual(poster!.y + poster!.height);
-      await page.keyboard.press("Escape");
-    }
-  }
+test.afterEach(({ page }) => {
+  expect(browserErrors.get(page), "Unexpected browser errors").toEqual([]);
 });
 
-test.afterEach(async ({ page }) => {
-  expect(browserErrors.get(page), "Unexpected browser runtime errors").toEqual(
-    [],
-  );
-});
-
-test("saves and removes a film from the watchlist across reloads", async ({
-  page,
-}) => {
-  const feature = page.getByRole("region", { name: "Featured film" });
-  await feature
-    .getByRole("button", { name: "Save Interstellar to watchlist" })
-    .click();
-  await page.reload();
-  await expect(
-    feature.getByRole("button", { name: "Remove Interstellar from watchlist" }),
-  ).toBeVisible();
-  await page
-    .getByRole("navigation", { name: "Main navigation", exact: true })
-    .getByRole("link", { name: "Watchlist" })
-    .click();
-  await expect(
-    page.getByRole("button", { name: "View Interstellar", exact: true }),
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Remove Interstellar from watchlist" })
-    .click();
-  await expect(
-    page.getByRole("button", { name: "View Interstellar", exact: true }),
-  ).toHaveCount(0);
-  await page.reload();
-  await expect(
-    page.getByRole("button", { name: "View Interstellar", exact: true }),
-  ).toHaveCount(0);
-  expect((await readSavedLibrary(page)).watchlist).not.toContain(
-    "interstellar",
-  );
-});
-
-test("searches by director and offers recovery from no results", async ({
-  page,
-}) => {
-  const dialog = await openSearch(page);
-  const input = dialog.getByRole("textbox", { name: "Search films" });
-  await input.fill("Celine Song");
-  await expect(dialog.locator(".search-result")).toHaveCount(1);
-  await expect(dialog.locator(".search-result")).toContainText("Past Lives");
-  await input.fill("A film that is not in this catalog");
-  await expect(
-    dialog.getByRole("heading", { name: "No film by that name. Yet." }),
-  ).toBeVisible();
-  await expect(dialog.locator(".search-result")).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Browse every film" }).click();
-  await expect(input).toHaveValue("");
-  await expect(dialog.locator(".search-result")).toHaveCount(20);
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-});
-
-test("finishes head-to-head comparisons and inserts the film at the chosen rank", async ({
-  page,
-}) => {
-  const detail = await openFilm(page, "Interstellar");
-  await detail.getByRole("button", { name: "Want to watch" }).click();
-  await detail.getByRole("button", { name: "I’ve seen this" }).click();
-  const comparison = page.getByRole("dialog", {
-    name: "Which would you watch again?",
-  });
-  await expect(comparison).toBeVisible();
-  for (let step = 0; step < 4 && (await comparison.count()); step += 1) {
-    await comparison
-      .locator(".compare-movie")
-      .filter({ has: page.getByText("Interstellar", { exact: true }) })
-      .click();
-    // Respect the comparison's short duplicate-click guard before another deliberate choice.
-    await page.waitForTimeout(220);
-  }
-  await expect(comparison).toHaveCount(0);
-  const saved = await readSavedLibrary(page);
-  expect(saved.ranked[0]).toBe("interstellar");
-  expect(saved.ranked).toHaveLength(7);
-  expect(saved.watchlist).not.toContain("interstellar");
-  await page.goto("/#rankings");
-  await expect(page.locator(".ranking-row").first()).toContainText(
-    "Interstellar",
-  );
-  await page.reload();
-  await expect(page.locator(".ranking-row").first()).toContainText(
-    "Interstellar",
-  );
-});
-
-test("cancelling midway leaves the existing order intact", async ({ page }) => {
-  await page.goto("/#rankings");
-  const before = await page
-    .locator(".ranking-row .movie-name")
-    .allTextContents();
-  const detail = await openFilm(page, "Interstellar");
-  await detail.getByRole("button", { name: "I’ve seen this" }).click();
-  const comparison = page.getByRole("dialog", {
-    name: "Which would you watch again?",
-  });
-  await comparison
-    .locator(".compare-movie")
-    .filter({ has: page.getByText("Interstellar", { exact: true }) })
-    .click();
-  await expect(comparison.locator(".rank-step")).toContainText("Comparison 2");
-  await comparison.getByRole("button", { name: "Close dialog" }).click();
-  await expect(page.locator(".ranking-row .movie-name")).toHaveText(before);
-  await page.reload();
-  await expect(page.locator(".ranking-row .movie-name")).toHaveText(before);
-});
-
-test("saves a private note and restores it without interpreting markup", async ({
-  page,
-}) => {
-  const note =
-    "Watched with Jo — 王秀英\nThe ending stayed with me. <b>Watch again</b>";
-  let detail = await openFilm(page, "Past Lives");
-  await detail
-    .getByRole("textbox", { name: "A note for your future self" })
-    .fill(note);
-  await detail.getByRole("button", { name: "Save note" }).click();
-  await expect(
-    detail.getByRole("button", { name: "Save note" }),
-  ).toBeDisabled();
-  await page.reload();
-  detail = await openFilm(page, "Past Lives");
-  await expect(
-    detail.getByRole("textbox", { name: "A note for your future self" }),
-  ).toHaveValue(note);
-  expect((await readSavedLibrary(page)).notes["past-lives"]).toBe(note);
-});
-
-test("filters and sorts the watchlist without changing saved order", async ({
-  page,
-}) => {
+test("new libraries are empty and a shuffled suggestion starts a real first ranking", async ({ page }) => {
+  const starters = page.locator(".movie-trio button");
+  const before = await starters.allTextContents();
+  expect(before).toHaveLength(3);
+  await button(page, "Show other movies").click();
+  await expect(starters.first()).not.toHaveText(before[0]);
   await page.goto("/#watchlist");
-  const titles = page.locator(".library-grid .movie-name");
-  await expect(titles).toHaveText([
-    "Past Lives",
-    "Perfect Days",
-    "Dune: Part Two",
-  ]);
-  await page
-    .getByRole("combobox", { name: "Sort watchlist" })
-    .selectOption("title");
-  await expect(titles).toHaveText([
-    "Dune: Part Two",
-    "Past Lives",
-    "Perfect Days",
-  ]);
-  await page
-    .getByRole("combobox", { name: "Sort watchlist" })
-    .selectOption("shortest");
-  await expect(titles).toHaveText([
-    "Past Lives",
-    "Perfect Days",
-    "Dune: Part Two",
-  ]);
-  await page
-    .getByRole("combobox", { name: "Filter by genre" })
-    .selectOption("Sci-Fi");
-  await expect(titles).toHaveText(["Dune: Part Two"]);
-  await expect(page.locator(".collection-count")).toHaveText("1 film");
-  await page
-    .getByRole("combobox", { name: "Filter by genre" })
-    .selectOption("Animation");
-  await expect(
-    page.getByRole("heading", { name: "No films in this genre yet." }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Show all films" }).click();
-  await expect(titles).toHaveCount(3);
-  await page.reload();
-  await expect(titles).toHaveText([
-    "Past Lives",
-    "Perfect Days",
-    "Dune: Part Two",
-  ]);
-});
-
-test("resets the sample library and ranks the first film", async ({ page }) => {
-  await page.goto("/#profile");
-  await page
-    .getByRole("button", { name: "Start with an empty library" })
-    .click();
-  let reset = page.getByRole("dialog", {
-    name: "Make room for your own story?",
-  });
-  await reset.getByRole("button", { name: "Keep my library" }).click();
-  await expect(page.locator(".profile-stats")).toContainText("6");
-  await page
-    .getByRole("button", { name: "Start with an empty library" })
-    .click();
-  reset = page.getByRole("dialog", { name: "Make room for your own story?" });
-  await reset.getByRole("button", { name: "Start fresh" }).click();
-  expect(await readSavedLibrary(page)).toEqual({
-    ranked: [],
-    watchlist: [],
-    notes: {},
-    likes: [],
-    following: [],
-  });
-  const detail = await openFilm(page, "Past Lives");
-  await detail.getByRole("button", { name: "I’ve seen this" }).click();
-  const ranking = page.getByRole("dialog", { name: "Your first favorite." });
-  await expect(ranking).toBeVisible();
-  await ranking.getByRole("button", { name: "Rank Past Lives #1" }).click();
-  expect((await readSavedLibrary(page)).ranked).toEqual(["past-lives"]);
+  await expect(page.getByText("What do you want to watch?")).toBeVisible();
+  await page.goto("/#rankings");
+  await expect(page.getByText("Which movie would you put first?")).toBeVisible();
+  await page.goto("/#discover");
+  await starters.first().click();
+  const sheet = dialog(page, "How was it?");
+  const title = await sheet.getByRole("heading", { level: 3 }).innerText();
+  await button(sheet, "Didn’t like it").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("Picks for you")).toHaveCount(0);
   await page.goto("/#rankings");
   await expect(page.locator(".ranking-row")).toHaveCount(1);
-  await expect(page.locator(".ranking-row")).toContainText("Past Lives");
+  await expect(page.locator(".ranking-row")).toContainText(title);
+  await expect(page.locator(".ranking-row")).toContainText("Didn’t like it");
 });
 
-test("supports keyboard search, focus trapping, and escape dismissal", async ({
-  page,
-}) => {
-  await page.keyboard.press("Control+k");
-  const dialog = page.getByRole("dialog", { name: "Find your next story." });
-  await expect(
-    dialog.getByRole("textbox", { name: "Search films" }),
-  ).toBeFocused();
-  for (let index = 0; index < 24; index += 1) await page.keyboard.press("Tab");
-  expect(
-    await dialog.evaluate((element) =>
-      element.contains(document.activeElement),
-    ),
-  ).toBe(true);
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-});
-
-test("likes a sample review without losing keyboard focus and persists the change", async ({
-  page,
-}) => {
-  await page.goto("/#friends");
-  const like = page.getByRole("button", { name: "Like Maya Chen's review" });
-  await like.focus();
-  await page.keyboard.press("Enter");
-  const liked = page.getByRole("button", { name: "Unlike Maya Chen's review" });
-  await expect(liked).toHaveAttribute("aria-pressed", "true");
-  await expect(liked).toBeFocused();
+test("watchlist survives reload, removal and undo", async ({ page }) => {
+  await save(page, "Interstellar");
   await page.reload();
-  await expect(
-    page.getByRole("button", { name: "Unlike Maya Chen's review" }),
-  ).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, "Remove Interstellar from watchlist")).toBeVisible();
+  await page.goto("/#watchlist");
+  await button(page, "Remove Interstellar from watchlist").click();
+  await expect(button(page, "View Interstellar")).toHaveCount(0);
+  await button(page, "Undo").last().click();
+  await expect(button(page, "View Interstellar")).toBeVisible();
+  await button(page, "Remove Interstellar from watchlist").click();
+  await page.reload();
+  await expect(page.getByText("What do you want to watch?")).toBeVisible();
+  expect((await library(page))?.watchlist).toEqual([]);
 });
 
-test("renders all main views and the long-title detail at 320px without horizontal overflow", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 320, height: 780 });
-  for (const view of [
-    "discover",
-    "watchlist",
-    "rankings",
-    "friends",
-    "profile",
-  ]) {
-    await page.goto(`/#${view}`);
-    await expect(
-      page.getByRole("navigation", { name: "Mobile navigation" }),
-    ).toBeVisible();
-    const widths = await page.evaluate(() => ({
-      document: document.documentElement.scrollWidth,
-      viewport: window.innerWidth,
-    }));
-    expect(
-      widths.document,
-      `${view} overflows the viewport`,
-    ).toBeLessThanOrEqual(widths.viewport);
+test("search handles accents, traps keyboard focus, and returns focus on dismissal", async ({ page }) => {
+  const trigger = button(page, "Search movies");
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  const sheet = dialog(page, "Search movies");
+  const field = sheet.getByRole("textbox", { name: "Search movies" });
+  await expect(field).toBeFocused();
+  await field.fill("Celine Sciamma");
+  await expect(button(sheet, "View Portrait of a Lady on Fire")).toBeVisible();
+  await button(sheet, "Clear search").click();
+  await expect(field).toHaveValue("");
+  await field.fill("1998");
+  await expect(button(sheet, "View The Truman Show")).toBeVisible();
+  for (let index = 0; index < 8; index++) {
+    await page.keyboard.press("Tab");
+    expect(await sheet.evaluate((element) => element.contains(document.activeElement))).toBe(true);
   }
-  const detail = await openFilm(page, "Everything Everywhere All at Once");
-  await expect(
-    detail.getByRole("heading", { name: "Everything Everywhere All at Once" }),
-  ).toBeVisible();
-  const widths = await detail.evaluate((element) => ({
-    content: element.scrollWidth,
-    box: element.clientWidth,
-  }));
-  expect(widths.content).toBeLessThanOrEqual(widths.box);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(trigger).toBeFocused();
 });
 
-test("has no serious or critical accessibility violations across main screens and dialogs", async ({
-  page,
-}) => {
-  test.setTimeout(60_000);
-  async function checkAccessibility(surface: string) {
-    await page.evaluate(async () => {
-      await Promise.all(
-        document
-          .getAnimations()
-          .filter(
-            (animation) =>
-              animation.effect?.getComputedTiming().iterations !== Infinity,
-          )
-          .map((animation) => animation.finished.catch(() => undefined)),
-      );
-    });
-    const results = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-      .analyze();
-    const violations = results.violations
-      .filter((violation) =>
-        ["serious", "critical"].includes(violation.impact || ""),
-      )
-      .map((violation) => ({
-        rule: violation.id,
-        nodes: violation.nodes.map((node) => ({
-          target: node.target,
-          reason: node.failureSummary,
-        })),
-      }));
-    expect.soft(violations, `Accessibility issues on ${surface}`).toEqual([]);
-  }
-  for (const view of [
-    "discover",
-    "watchlist",
-    "rankings",
-    "friends",
-    "profile",
-  ]) {
-    await page.goto(`/#${view}`);
-    await checkAccessibility(view);
-  }
-  const search = await openSearch(page);
-  await checkAccessibility("search dialog");
-  await search.getByRole("button", { name: "Close dialog" }).click();
+test("rank within reactions, move a film, and rerank without duplicates", async ({ page }) => {
+  await save(page, "Arrival");
+  await react(page, "Past Lives", "It was okay");
+  await react(page, "Interstellar");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("Based on the genres of movies you liked.")).toBeVisible();
+  const movie = await openFilm(page, "Arrival");
+  await button(movie, "I’ve seen this").click();
+  await button(dialog(page, "How was it?"), "Liked it").click();
+  const comparison = dialog(page, "Which did you prefer?");
+  await expect(button(comparison, "I prefer Interstellar")).toBeVisible();
+  await button(comparison, "I prefer Arrival").click();
+  await page.goto("/#rankings");
+  const rows = page.locator(".ranking-row .row-info strong");
+  await expect(rows).toHaveText(["Arrival", "Interstellar", "Past Lives"]);
+  expect((await library(page))?.watchlist).toEqual([]);
+  await button(page, "Move Arrival down").click();
+  await expect(rows).toHaveText(["Interstellar", "Arrival", "Past Lives"]);
+  await expect(button(page, "Move Arrival down")).toBeDisabled();
+  await button(page, "View Interstellar").click();
+  await button(dialog(page, "Interstellar"), "Rank again").click();
+  await button(dialog(page, "How was it?"), "Didn’t like it").click();
+  await page.reload();
+  await expect(rows).toHaveText(["Arrival", "Past Lives", "Interstellar"]);
+  expect((await library(page))?.reactions).toEqual({
+    interstellar: "disliked", arrival: "liked", "past-lives": "okay",
+  });
+});
+
+test("undo restores the preceding pair and cancellation keeps the saved film unranked", async ({ page }) => {
+  await save(page, "Parasite");
+  await react(page, "Arrival");
+  await react(page, "Whiplash");
+  await button(page, "I prefer Arrival").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const before = await library(page);
+  await react(page, "Parasite");
+  const comparison = dialog(page, "Which did you prefer?");
+  await expect(button(comparison, "I prefer Whiplash")).toBeVisible();
+  await button(comparison, "I prefer Parasite").click();
+  await expect(button(comparison, "I prefer Arrival")).toBeVisible();
+  await button(comparison, "Undo").click();
+  await expect(button(comparison, "I prefer Whiplash")).toBeVisible();
+  await button(comparison, "I prefer Parasite").click();
+  await button(comparison, "Close dialog").click();
+  await page.reload();
+  expect(await library(page)).toEqual(before);
+  await expect(button(page, "Remove Parasite from watchlist")).toBeVisible();
+});
+
+test("a private note round-trips as plain text and unsaved edits can be discarded", async ({ page }) => {
+  const note = "王秀英 · Séance du soir\n<b>Watch again</b>";
   const detail = await openFilm(page, "Past Lives");
-  await checkAccessibility("movie detail");
-  await detail.getByRole("button", { name: "I’ve seen this" }).click();
-  await checkAccessibility("ranking comparison");
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Close dialog" })
-    .click();
-  await page.goto("/#discover");
-  await page.locator(".circle-person").filter({ hasText: "Maya Chen" }).click();
-  await checkAccessibility("sample friend profile");
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Close dialog" })
-    .click();
-  await page.goto("/#profile");
-  await page
-    .getByRole("button", { name: "Start with an empty library" })
-    .click();
-  await checkAccessibility("reset confirmation");
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Close dialog" })
-    .click();
-  await page.setViewportSize({ width: 320, height: 780 });
-  await page.goto("/#discover");
-  await checkAccessibility("mobile discovery");
+  const field = detail.getByRole("textbox", { name: "Private note" });
+  await field.fill(note);
+  await button(detail, "Save note").click();
+  await expect(button(detail, "Save note")).toBeDisabled();
+  await field.fill("Unsaved change");
+  await button(detail, "Close dialog").click();
+  await button(page, "Discard").click();
+  await page.reload();
+  await openFilm(page, "Past Lives");
+  await expect(field).toHaveValue(note);
+  await expect(detail.locator(".film-notes b")).toHaveCount(0);
+  await field.clear();
+  await button(detail, "Delete note").click();
+  await expect.poll(async () => (await library(page))?.notes).toEqual({});
+});
+
+test("runtime is inclusive, genre combines with it, and sorting leaves the saved list intact", async ({ page }) => {
+  const titles = ["The Social Network", "Perfect Days", "Arrival", "Dune: Part Two"];
+  for (const title of titles) await save(page, title);
+  await page.goto("/#watchlist");
+  const cards = page.locator(".library-grid .movie-name");
+  await expect(cards).toHaveText([...titles].reverse());
+  await page.getByRole("combobox", { name: "Sort by" }).selectOption("shortest");
+  await expect(cards).toHaveText(["Arrival", "The Social Network", "Perfect Days", "Dune: Part Two"]);
+  const runtime = page.getByRole("combobox", { name: "Runtime" });
+  await runtime.selectOption("120");
+  await expect(cards).toHaveText(["Arrival", "The Social Network"]);
+  await page.getByRole("combobox", { name: "Genre" }).selectOption("Sci-Fi");
+  await expect(cards).toHaveText(["Arrival"]);
+  await runtime.selectOption("105");
+  await expect(page.getByText("No movies fit those filters")).toBeVisible();
+  await button(page, "Clear filters").click();
+  await expect(cards).toHaveCount(4);
+  await page.reload();
+  await expect(cards).toHaveText([...titles].reverse());
+});
+
+test("manual entry survives a search outage and unknown runtime cannot match a time limit", async ({ page }) => {
+  const title = "La sala azul";
+  const sheet = await search(page, title);
+  await expect(sheet.getByText(/Online search is unavailable/)).toBeVisible();
+  await button(sheet, "Add a movie manually").click();
+  const form = dialog(page, "Add a movie manually");
+  await expect(form.getByLabel("Movie title")).toHaveValue(title);
+  await form.getByLabel("Year").fill("2020");
+  await form.getByLabel("Director").fill("Jo G.");
+  await button(form, "Continue").click();
+  const detail = dialog(page, title);
+  await expect(detail).toContainText("Jo G.");
+  await expect(detail).not.toContainText("0m");
+  await button(detail, "Watch later").click();
+  await button(detail, "Close dialog").click();
+  await page.goto("/#watchlist");
+  await page.reload();
+  await expect(button(page, "View " + title)).toBeVisible();
+  await page.getByRole("combobox", { name: "Runtime" }).selectOption("180");
+  await expect(page.getByText("No movies fit those filters")).toBeVisible();
+  await button(page, "Clear filters").click();
+  await button(page, "View " + title).click();
+  await expect(detail).toContainText("Jo G.");
+});
+
+test("online lookup retains the selected movie locally across an outage", async ({ page }) => {
+  const title = "Le Jardin d’hiver";
+  const queries: URL[] = [];
+  await page.route("https://www.wikidata.org/w/rest.php/**", async (route) => {
+    queries.push(new URL(route.request().url()));
+    await route.fulfill({ json: { results: [{ id: "Q100000001" }] } });
+  }, { times: 1 });
+  await page.route("https://query.wikidata.org/sparql**", async (route) => {
+    queries.push(new URL(route.request().url()));
+    await route.fulfill({ json: { results: { bindings: [{
+      film: { value: "http://www.wikidata.org/entity/Q100000001" },
+      filmLabel: { value: title },
+      directorLabel: { value: "Camille Martin" },
+      date: { value: "1991-01-01" },
+      runtime: { value: "5880" },
+      unit: { value: "http://www.wikidata.org/entity/Q11574" },
+    }] } } });
+  }, { times: 1 });
+  const sheet = await search(page, "le jardin");
+  await button(sheet, "View " + title).click();
+  expect(queries[0].searchParams.get("q")).toBe("le jardin");
+  expect(queries[0].searchParams.get("language")).toBe("en");
+  expect(queries[1].searchParams.get("query")).toContain("wd:Q100000001");
+  expect(queries[1].searchParams.get("query")).not.toContain("le jardin");
+  const detail = dialog(page, title);
+  await expect(detail).toContainText("Camille Martin");
+  await expect(detail).toContainText("1991");
+  await button(detail, "Watch later").click();
+  await page.reload();
+  await page.goto("/#watchlist");
+  await button(page, "View " + title).click();
+  await expect(detail).toContainText("Camille Martin");
+  const saved = await library(page);
+  expect(saved?.movies).toEqual([expect.objectContaining({ title, runtime: 98 })]);
+});
+
+test("switching languages persists the choice and localizes the film sheet", async ({ page }) => {
+  for (const [code, searchLabel, prompt, synopsis] of [
+    ["es", "Buscar películas", "¿Qué te pareció?", "Un piloto deja atrás"],
+    ["fr", "Rechercher un film", "Tu en as pensé quoi", "Un pilote quitte"],
+    ["en", "Search movies", "How was it?", "A pilot leaves his family"],
+  ]) {
+    await page.goto("/#profile");
+    await page.getByRole("combobox", { name: /^(Language|Idioma|Langue)/ }).selectOption(code);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("lang", code);
+    await button(page, searchLabel).click();
+    const sheet = dialog(page, searchLabel);
+    await sheet.getByRole("textbox").fill("Interstellar");
+    await sheet.getByText("Interstellar", { exact: true }).click();
+    const detail = dialog(page, "Interstellar");
+    await expect(detail).toContainText(synopsis);
+    await detail.locator(".detail-actions button").first().click();
+    await expect(page.getByRole("dialog")).toContainText(prompt);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+});
+
+test("export, clear and restore preserve private data, with confirmation and invalid-file recovery", async ({ page }) => {
+  await save(page, "Perfect Days");
+  await react(page, "Whiplash");
+  const detail = await openFilm(page, "Whiplash");
+  await detail.getByRole("textbox").fill("Remember the final shot.");
+  await button(detail, "Save note").click();
+  await button(detail, "Close dialog").click();
+  await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("link", { name: "You" }).click();
+  const original = await library(page);
+  const pendingDownload = page.waitForEvent("download");
+  await button(page, "Export library").click();
+  const file = await pendingDownload;
+  const path = await file.path();
+  expect(file.suggestedFilename()).toBe("lumi-library.json");
+  await button(page, "Clear library").click();
+  await button(dialog(page, "Clear this library?"), "Clear library").click();
+  await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+  await expect.poll(async () => (await library(page))?.ranked).toEqual([]);
+  const picker = page.locator('input[type="file"]');
+  await picker.setInputFiles(path);
+  const restore = dialog(page, "Replace this library?");
+  await expect(restore).toBeVisible();
+  expect((await library(page))?.ranked).toEqual([]);
+  await button(restore, "Cancel").click();
+  await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+  await picker.setInputFiles(path);
+  await button(restore, "Replace library").click();
+  await page.reload();
+  expect(await library(page)).toEqual(original);
+  // A valid JSON file for a different purpose must leave the library untouched.
+  await picker.setInputFiles("public/manifest.webmanifest");
+  await expect(page.getByText(/Couldn’t read this backup/)).toBeVisible();
+  expect(await library(page)).toEqual(original);
+});
+
+test("a real ranking link shares only public film IDs and leaves each person's library independent", async ({ page, browser }) => {
+  await save(page, "Perfect Days");
+  await react(page, "Arrival");
+  await react(page, "Whiplash", "It was okay");
+  const detail = await openFilm(page, "Arrival");
+  await detail.getByRole("textbox").fill("Only in my backup.");
+  await button(detail, "Save note").click();
+  await button(detail, "Close dialog").click();
+  await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+  const manual = await search(page, "Private film", true);
+  await button(manual, "Add a movie manually").click();
+  await button(page, "Continue").click();
+  await button(dialog(page, "How was it?"), "Didn’t like it").click();
+  await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("link", { name: "Rankings" }).click();
+  const sender = await library(page);
+  await button(page, "Share rankings").click();
+  const share = dialog(page, "Share rankings");
+  await expect(share.locator("li")).toHaveText(["Arrival", "Whiplash"]);
+  // Exercise the selectable-link fallback without touching the system clipboard.
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+  await button(share, "Copy link").click();
+  const url = await share.getByLabel("Ranking link").inputValue();
+  expect(url).toBe(new URL(page.url()).origin + "/#friends/arrival,whiplash");
+  const recipient = await browser.newPage();
+  try {
+    await recipient.route("https://*.wikidata.org/**", (route) => route.abort());
+    await recipient.goto(url);
+    const shared = recipient.locator(".shared");
+    await expect(shared.locator(".row-info strong")).toHaveText(["Arrival", "Whiplash"]);
+    await expect(shared).toContainText("Rank two of the same movies");
+    await expect(shared).not.toContainText("Only in my backup.");
+    await button(shared, "Save Arrival to watchlist").click();
+    await expect.poll(async () => (await library(recipient))?.watchlist).toEqual(["arrival"]);
+    await react(recipient, "Arrival", "It was okay");
+    await react(recipient, "Whiplash");
+    await recipient.goto(url);
+    await expect(shared).toContainText("You agree on 0% of the pairs");
+    expect((await library(recipient))?.ranked).toEqual(["whiplash", "arrival"]);
+    expect(await library(page)).toEqual(sender);
+    await recipient.goto(url + ",arrival");
+    await expect(shared).toContainText("This link is incomplete");
+    expect((await library(recipient))?.ranked).toEqual(["whiplash", "arrival"]);
+  } finally {
+    await recipient.close();
+  }
+});
+
+test("sample activity is opt-in and persists only as local preferences", async ({ page }) => {
+  await page.goto("/#friends");
+  const showExamples = page.locator("details.examples > summary");
+  await expect(button(page, "Maya Chen")).toHaveCount(0);
+  await showExamples.click();
+  await expect(page.getByText(/These profiles are fictional/)).toBeVisible();
+  await expect(page.getByText("Sample activity")).toHaveCount(0);
+  await button(page, "Maya Chen").click();
+  const person = dialog(page, "Maya Chen");
+  await expect(person).toContainText("Sample profile");
+  await button(person, "Follow").click();
+  await button(person, "Close dialog").click();
+  await expect(button(page, "Maya Chen")).toBeFocused();
+  await expect(page.getByText("Sample activity")).toBeVisible();
+  await button(page, "Like").focus();
+  await page.keyboard.press("Enter");
+  await expect(button(page, "Liked")).toBeFocused();
+  await page.reload();
+  await showExamples.click();
+  await expect(button(page, "Liked")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Following").click();
+  await expect(page.getByText("Sample activity")).toHaveCount(0);
+});
+
+test("all tabs and major sheets pass serious and critical accessibility checks", async ({ page }) => {
+  test.setTimeout(75_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  async function check(surface: string) {
+    const { violations } = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect.soft(violations.filter(({ impact }) => impact === "serious" || impact === "critical")
+      .map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) })),
+    "Accessibility issues on " + surface).toEqual([]);
+  }
+  await check("discovery");
+  await react(page, "Arrival");
+  for (const view of ["rankings", "watchlist", "profile", "friends"]) {
+    await page.goto("/#" + view);
+    await expect(page.locator('a[aria-current="page"]:visible').first()).toHaveAttribute("href", "#" + view);
+    await check(view);
+  }
+  await page.locator("details.examples > summary").click();
+  await button(page, "Maya Chen").click();
+  await check("sample profile");
+  await page.keyboard.press("Escape");
+  await button(page, "Search movies").click();
+  await check("search");
+  await button(dialog(page, "Search movies"), "View Interstellar").click();
+  await check("film details");
+  await button(dialog(page, "Interstellar"), "I’ve seen this").click();
+  await check("reaction");
+  await button(page, "Liked it").click();
+  await check("comparison");
 });

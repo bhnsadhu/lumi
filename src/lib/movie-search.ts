@@ -24,11 +24,13 @@ async function request(url: URL, signal: AbortSignal) {
     signal,
     credentials: "omit",
     referrerPolicy: "no-referrer",
-    headers: { "Api-User-Agent": "Lumi/0.1 (https://github.com/bhnsadhu/lumi)" },
+    headers: { "Api-User-Agent": "Lumi/0.1 (https://lumi.bhanusadhu.com/support.html)" },
   });
   if (response.status === 429 || response.status === 503) {
-    const seconds = Number(response.headers.get("Retry-After"));
-    retryAt = Date.now() + (Number.isFinite(seconds) && seconds > 0 ? seconds : 60) * 1000;
+    const delay = response.headers.get("Retry-After") ?? "";
+    const now = Date.now();
+    const until = /^\d+$/.test(delay) ? now + Number(delay) * 1000 : Date.parse(delay);
+    retryAt = Number.isFinite(until) && until > now ? until : now + 60_000;
   }
   if (!response.ok) throw new Error(`Movie search returned ${response.status}`);
   return response.json();

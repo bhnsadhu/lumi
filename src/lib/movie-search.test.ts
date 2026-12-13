@@ -42,7 +42,8 @@ describe("movie records", () => {
       .toBe("https://www.wikidata.org/wiki/Q25188");
     for (const bad of [
       { id: "custom-any" }, { id: "wd-Q1/new" }, { id: "__proto__" },
-      { title: " " }, { director: {} }, { genres: [1] }, { runtime: -1 }, { year: 2023.5 },
+      { title: " " }, { director: {} }, { genres: [1] }, { genres: ["constructor"] },
+      { runtime: -1 }, { year: 2023.5 },
     ]) expect(validateMovie({ id: film, title, ...bad })).toBeNull();
   });
 
@@ -136,16 +137,19 @@ describe("public catalog", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("surfaces errors, honors a rate limit, then allows retry", async () => {
+  it("honors both Retry-After formats before allowing another request", async () => {
     vi.useFakeTimers();
-    const fetch = vi.fn()
-      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "5" } }))
-      .mockResolvedValueOnce(Response.json({ results: [] }));
-    vi.stubGlobal("fetch", fetch);
-    await expect(searchMovies("limited", "en")).rejects.toThrow("429");
-    await expect(searchMovies("other", "en")).rejects.toThrow("limited");
-    expect(fetch).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(await searchMovies("limited", "en")).toEqual([]);
+    vi.setSystemTime(0);
+    for (const delay of ["5", "Thu, 01 Jan 1970 00:00:10 GMT"]) {
+      const fetch = vi.fn()
+        .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": delay } }))
+        .mockResolvedValueOnce(Response.json({ results: [] }));
+      vi.stubGlobal("fetch", fetch);
+      await expect(searchMovies("limited-" + delay, "en")).rejects.toThrow("429");
+      await expect(searchMovies("other", "en")).rejects.toThrow("limited");
+      expect(fetch).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await searchMovies("limited-" + delay, "en")).toEqual([]);
+    }
   });
 });

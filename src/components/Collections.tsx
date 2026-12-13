@@ -1,0 +1,182 @@
+import { useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Clock3, RefreshCw, Share2 } from "lucide-react";
+import { useLocale } from "../lib/i18n";
+import { getRecommendations, insertRanking } from "../lib/library";
+import { getMovie, movies, type Movie } from "../lib/movies";
+import { Empty, lookup, meta, MovieRow, Poster, Save, type Actions } from "./Common";
+
+const firstSuggestions = ["la-la-land", "dune-part-two", "parasite"];
+
+function Starter({ actions }: { actions: Actions }) {
+  const { t } = useLocale();
+  const { ranked, watchlist } = actions.library;
+  const [offset, setOffset] = useState(0);
+  const choices = lookup([...new Set([...firstSuggestions, ...movies.map((movie) => movie.id)])])
+    .filter(({ id }) => !ranked.includes(id) && !watchlist.includes(id));
+  const personal = ranked.length >= 3;
+  const trio = personal ? lookup(ranked.slice(0, 3))
+    : Array.from({ length: Math.min(3, choices.length) }, (_, i) => choices[(i + offset) % choices.length]);
+  if (!trio.length) return <h1>{t("discover")}</h1>;
+  return (
+    <section className="starter">
+      <div className="starter-heading">
+        <div>
+          <h1>{t(personal ? "yourTop" : "starter")}</h1>
+          {personal ? <a className="text-button" href="#rankings">{t("viewRankings")}</a>
+            : <p>{t(ranked.length ? "continueStarter" : "starterHint")}</p>}
+        </div>
+        {!personal && choices.length > 3 && (
+          <button className="icon-button shuffle" aria-label={t("shuffle")} onClick={() => setOffset(offset + 3)}>
+            <RefreshCw size={19} /><span>{t("shuffle")}</span>
+          </button>
+        )}
+      </div>
+      <div className="movie-trio" aria-live="polite">
+        {trio.map((movie, index) => (
+          <button key={movie.id} aria-label={t(personal ? "viewTitle" : "rankTitle", { movie: (personal ? "#" + (index + 1) + " " : "") + movie.title })}
+            onClick={() => personal ? actions.viewMovie(movie) : actions.rank(movie)}>
+            <Poster movie={movie} eager />
+            <span>{personal && "#" + (index + 1) + " "}{movie.title}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function MovieCard({ movie, actions, index }: { movie: Movie; actions: Actions; index: number }) {
+  const { t } = useLocale();
+  return (
+    <article className="movie-card">
+      <button className="movie-open" onClick={() => actions.viewMovie(movie)}
+        aria-label={t("viewTitle", { movie: [movie.title, meta(movie)].filter(Boolean).join(" ") })}>
+        <Poster movie={movie} eager={index < 6} />
+        <strong className="movie-name">{movie.title}</strong>{" "}
+        <small>{meta(movie)}</small>
+      </button>
+      <Save movie={movie} actions={actions} />
+    </article>
+  );
+}
+
+type Surface = "discover" | "watchlist" | "rankings";
+export function Collections({ actions, view, onShare, onSearch, onRank }: {
+  actions: Actions; view: Surface; onShare: () => void; onSearch: () => void; onRank: () => void;
+}) {
+  const { t, language, genreName } = useLocale();
+  const { library } = actions;
+  const [genre, setGenre] = useState("");
+  const [duration, setDuration] = useState(0);
+  const [sort, setSort] = useState("default");
+  const isRanked = view === "rankings";
+  const discover = view === "discover";
+  const forYou = library.ranked.some((id) => library.reactions[id] === "liked" && getMovie(id)?.genres.length);
+  const list = useMemo(() => view === "discover" ? getRecommendations(library)
+    : lookup(isRanked ? library.ranked : library.watchlist), [view, isRanked, library]);
+  const genres = [...new Set(list.flatMap((movie) => movie.genres))].sort((a, b) =>
+    genreName(a).localeCompare(genreName(b), language));
+  if (genre && !genres.includes(genre)) genres.unshift(genre);
+  const filtered = list.filter((movie) => (!genre || movie.genres.includes(genre)) &&
+    (!duration || (movie.runtime > 0 && movie.runtime <= duration)));
+  if (discover && sort === "default" && library.ranked.length === 0) {
+    filtered.sort((a, b) => Number(firstSuggestions.includes(a.id)) - Number(firstSuggestions.includes(b.id)));
+  }
+  if (sort === "title") filtered.sort((a, b) => a.title.localeCompare(b.title, language));
+  if (sort === "shortest") filtered.sort((a, b) => (a.runtime || Infinity) - (b.runtime || Infinity));
+  if (sort === "newest") filtered.sort((a, b) => b.year - a.year);
+  if (sort === "default" && view === "watchlist") filtered.reverse();
+
+  function move(movie: Movie, index: number) {
+    actions.update({ ...library, ranked: insertRanking(library.ranked, movie.id, index) });
+  }
+  return (
+    <>
+      {discover ? (
+        <>
+          <Starter actions={actions} />
+          <div className="page-heading">
+            <h2>{t(forYou && sort === "default" ? "forYou" : "picks")}</h2>
+            {forYou && sort === "default" && <p>{t("forYouReason")}</p>}
+          </div>
+        </>
+      ) : (
+        <div className="page-heading">
+          <div className="title-row">
+            <h1>{t(isRanked ? "rankingsTitle" : "watchlist")}</h1>
+            {isRanked && list.length > 0 && <button className="button secondary" onClick={onShare}>
+              <Share2 size={17} /> {t("shareList")}
+            </button>}
+          </div>
+          {list.length > 0 && <p>{isRanked ? t("howRankingsWork") : t("savedCount", { count: list.length })}</p>}
+        </div>
+      )}
+      {list.length > 0 && (
+        <div className="filters" role="group" aria-label={t("filter")}>
+          <label className={genre ? "filtered" : ""}>
+            <span aria-hidden="true">{genre ? genreName(genre) : t("genre")}</span>
+            <select aria-label={t("genre")} value={genre} onChange={(event) => setGenre(event.target.value)}>
+              <option value="">{t("allGenres")}</option>
+              {genres.map((name) => <option key={name} value={name}>{genreName(name)}</option>)}
+            </select>
+            <ChevronDown size={16} />
+          </label>
+          <label className={duration ? "filtered" : ""}>
+            <Clock3 size={16} />
+            <span aria-hidden="true">{duration ? "≤ " + duration + " min" : t("runtime")}</span>
+            <select aria-label={t("runtime")} value={duration} onChange={(event) => setDuration(+event.target.value)}>
+              <option value={0}>{t("anyLength")}</option>
+              {[105, 120, 150, 180].map((minutes) =>
+                <option key={minutes} value={minutes}>{t("maxMinutes", { minutes })}</option>)}
+            </select>
+            <ChevronDown size={16} />
+          </label>
+          {!isRanked && <label className={"sort " + (sort !== "default" ? "filtered" : "")}>
+            <ArrowUpDown size={18} />
+            <select value={sort} aria-label={t("sortBy")} onChange={(event) => setSort(event.target.value)}>
+              <option value="default">{t(discover ? "recommended" : "recentlySaved")}</option>
+              <option value="title">{t("alphabetical")}</option>
+              <option value="shortest">{t("shortest")}</option>
+              <option value="newest">{t("newest")}</option>
+            </select>
+          </label>}
+        </div>
+      )}
+      {!list.length ? (
+        <Empty title={t(discover ? "catalogComplete" : isRanked ? "emptyRankings" : "emptyWatchlist")}
+          text={discover ? "" : t(isRanked ? "emptyRankingsHint" : "emptyWatchlistHint")}
+          action={t(isRanked ? "rankMovie" : "search")} onAction={isRanked ? onRank : onSearch} />
+      ) : !filtered.length ? (
+        <Empty title={t("noMatches")} text={t("noMatchesTip")} action={t("clearFilters")}
+          onAction={() => { setGenre(""); setDuration(0); }} />
+      ) : isRanked ? (
+        <ol className="row-list rankings">
+          {filtered.map((movie) => {
+            const index = library.ranked.indexOf(movie.id);
+            const reaction = library.reactions[movie.id];
+            const canMove = (offset: number) => {
+              const other = library.ranked[index + offset];
+              return other && reaction === library.reactions[other] && !genre && !duration;
+            };
+            return (
+              <li className="ranking-row" key={movie.id}>
+                <MovieRow movie={movie} onOpen={actions.viewMovie} position={index + 1}
+                  subtitle={[reaction && t(reaction), movie.year].filter(Boolean).join(" · ")}>
+                  {(canMove(-1) || canMove(1)) && <div className="adjust">
+                    <button className="icon-button" disabled={!canMove(-1)} onClick={() => move(movie, index - 1)}
+                      aria-label={t("moveUp", { movie: movie.title })}><ArrowUp size={18} /></button>
+                    <button className="icon-button" disabled={!canMove(1)} onClick={() => move(movie, index + 1)}
+                      aria-label={t("moveDown", { movie: movie.title })}><ArrowDown size={18} /></button>
+                  </div>}
+                </MovieRow>
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+        <div className="library-grid">
+          {filtered.map((movie, index) => <MovieCard key={movie.id} movie={movie} index={index} actions={actions} />)}
+        </div>
+      )}
+    </>
+  );
+}

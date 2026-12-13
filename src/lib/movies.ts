@@ -238,6 +238,7 @@ export const movies: Movie[] = [
 export const genres = [
   ...new Set(movies.flatMap((movie) => movie.genres)),
 ].sort();
+const knownGenres = new Set([...genres, "Action"]);
 
 // Keep the original slugs when a translated search finds a bundled film.
 const aliases = new Map([
@@ -297,7 +298,7 @@ export function validateMovie(input: unknown): Movie | null {
     typeof director !== "string" || director.length > 500 ||
     typeof description !== "string" || description.length > 1_000 ||
     !Array.isArray(genres) || genres.length > 20 ||
-    !genres.every((genre) => typeof genre === "string" && genre.length <= 80)
+    !genres.every((genre) => typeof genre === "string" && knownGenres.has(genre))
   ) return null;
   return {
     id, title, year, runtime, director: director.trim(), description: description.trim(),

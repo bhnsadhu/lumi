@@ -1,0 +1,202 @@
+import { useEffect, useRef, useState } from "react";
+import { Bookmark, Check, ChevronRight, ExternalLink, ListOrdered, Plus, Search, X } from "lucide-react";
+import { useLocale } from "../lib/i18n";
+import { type Library } from "../lib/library";
+import { onlineSearchEnabled, searchMovies } from "../lib/movie-search";
+import { genres, movies, registerMovie, type Movie } from "../lib/movies";
+import { synopses } from "../lib/synopses";
+import { lookup, meta, MovieRow, Poster, SheetBody, type Actions } from "./Common";
+
+type SearchState = {
+  query: string;
+  language: string;
+  results: Movie[];
+  error?: boolean;
+};
+
+function normalize(text: string) {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+}
+
+export function SearchMovies({ library, forRanking, query, onQuery, onPick, onManual }: {
+  library: Library;
+  forRanking: boolean;
+  query: string;
+  onQuery: (text: string) => void;
+  onPick: (movie: Movie) => void;
+  onManual: () => void;
+}) {
+  const { t, language, genreName } = useLocale();
+  const input = useRef<HTMLInputElement>(null);
+  const [online, setOnline] = useState<SearchState>();
+  const [attempt, retry] = useState(0);
+  const term = query.trim();
+  const normalized = normalize(query);
+  const remote = onlineSearchEnabled && term.length >= 2;
+  useEffect(() => {
+    if (!remote) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const results = await searchMovies(term, language, controller.signal);
+        if (!controller.signal.aborted) setOnline({ query: term, language, results });
+      } catch {
+        if (!controller.signal.aborted) setOnline({ query: term, language, results: [], error: true });
+      }
+    }, 400);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [term, language, remote, attempt]);
+
+  const result = remote && online?.query === term && online.language === language ? online : undefined;
+  const local = lookup([...new Set([...movies.map((movie) => movie.id), ...library.ranked,
+    ...library.watchlist, ...Object.keys(library.notes)])]);
+  const matching = local.filter((movie) =>
+    normalize([movie.title, movie.director, movie.year, ...movie.genres.map(genreName)].join(" ")).includes(normalized));
+  const shown = [...matching];
+  for (const candidate of result?.results || []) {
+    if (!shown.some((movie) => movie.id === candidate.id ||
+      (normalize(movie.title) === normalize(candidate.title) && movie.year === candidate.year))) {
+      shown.push(candidate);
+    }
+  }
+  const loading = remote && !result;
+  return (
+    <SheetBody title={t(forRanking ? "rankMovie" : "search")}>
+      <div className="search-box">
+        <div className="search-field">
+          <Search size={20} />
+          <input ref={input} data-focus aria-label={t("search")} placeholder={t("searchPrompt")}
+            value={query} onChange={(event) => onQuery(event.target.value)} autoComplete="off"
+            autoCapitalize="none" spellCheck={false} enterKeyHint="search" maxLength={160} />
+          {query && <button className="icon-button" aria-label={t("clearSearch")}
+            onClick={() => { onQuery(""); input.current?.focus(); }}><X size={18} /></button>}
+        </div>
+      </div>
+      <div className="search-feedback" role="status">
+        {loading ? t("searching") : result?.error ? t("searchUnavailable") :
+          !term ? t(forRanking ? "rankHint" : "searchHint") :
+            shown.length ? t("searchResults") + " (" + shown.length + ")" : t("noSearchResults", { query: term })}
+      </div>
+      {result?.error && <button className="text-button" onClick={() => {
+        setOnline(undefined);
+        retry(attempt + 1);
+      }}>{t("retry")}</button>}
+      <button className="text-button manual-link" onClick={onManual}>
+        <Plus size={17} /> {t("addMovie")}
+      </button>
+      <div className="row-list">
+        {shown.map((movie) => (
+          <MovieRow key={movie.id} movie={movie} subtitle={[movie.year, movie.director].filter(Boolean).join(" · ")}
+            onOpen={() => onPick(registerMovie(movie))}>
+            {library.ranked.includes(movie.id) ? <small>{t("ranked")}</small>
+              : library.watchlist.includes(movie.id) ? <Bookmark size={19} /> : <ChevronRight size={18} />}
+          </MovieRow>
+        ))}
+      </div>
+      {!shown.length && !loading && <button className="button secondary" onClick={() => onQuery("")}>
+        {t("clearSearch")}
+      </button>}
+    </SheetBody>
+  );
+}
+
+export function ManualMovie({ query, onBack, onPick }: {
+  query: string; onBack: () => void; onPick: (movie: Movie) => void;
+}) {
+  const { t, genreName } = useLocale();
+  const [title, setTitle] = useState(query.trim());
+  return (
+    <SheetBody title={t("addMovie")} onBack={onBack}>
+      <p>{t("customHint")}</p>
+      <form className="manual" onSubmit={(event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        if (!title.trim()) return;
+        const genre = String(form.get("genre") || "");
+        onPick(registerMovie({
+          id: "custom-" + crypto.randomUUID(), title: title.trim(), year: Number(form.get("year")),
+          director: String(form.get("director") || "").trim(), runtime: Number(form.get("runtime")),
+          genres: genre ? [genre] : [], description: "", poster: "",
+        }));
+      }}>
+        <label>{t("addTitle")}
+          <input required value={title} autoComplete="off" maxLength={160} data-focus
+            onChange={(event) => setTitle(event.target.value)} />
+        </label>
+        <label>{t("year")}
+          <input name="year" type="number" inputMode="numeric" min="1880" max={new Date().getFullYear() + 5} placeholder={t("optional")} />
+        </label>
+        <label>{t("director")}
+          <input name="director" type="text" maxLength={120} placeholder={t("optional")} />
+        </label>
+        <label>{t("minutes")}
+          <input name="runtime" type="number" inputMode="numeric" min="1" max="1440" placeholder={t("optional")} />
+        </label>
+        <label>{t("genre")}
+          <select name="genre"><option value="">{t("optional")}</option>
+            {genres.map((genre) => <option key={genre} value={genre}>{genreName(genre)}</option>)}
+          </select>
+        </label>
+        <button className="button primary" disabled={!title.trim()}>{t("continue")}</button>
+      </form>
+    </SheetBody>
+  );
+}
+
+export function MovieDetail({ movie, actions, onBack, onRemove, note, onChangeNote, onSaveNote }: {
+  movie: Movie;
+  actions: Actions;
+  onBack?: () => void;
+  onRemove: () => void;
+  note: string;
+  onChangeNote: (text: string) => void;
+  onSaveNote: () => void;
+}) {
+  const { t, language, genreName } = useLocale();
+  const { library } = actions;
+  const index = library.ranked.indexOf(movie.id);
+  const saved = library.watchlist.includes(movie.id);
+  const description = language !== "en" ? synopses[language][movie.id] ?? movie.description : movie.description;
+  const reaction = library.reactions[movie.id];
+  return (
+    <SheetBody title={movie.title} onBack={onBack}>
+      <div className="film-detail">
+        <Poster movie={movie} eager />
+        <div>
+          <strong>{meta(movie)}</strong>
+          {movie.director && <p>{movie.director}</p>}
+          <p>{movie.genres.map(genreName).join(" · ")}</p>
+          {index >= 0 && <strong className="personal-rank">{t("yourRank", { number: index + 1 })}
+            {reaction && " · " + t(reaction)}</strong>}
+          {movie.source && <a className="text-button" target="_blank" rel="noreferrer" href={movie.source}>
+            {t("movieSource")} <ExternalLink size={15} />
+          </a>}
+        </div>
+      </div>
+      <div className="detail-actions">
+        <button className="button primary" onClick={() => actions.rank(movie)}>
+          <ListOrdered size={19} /> {t(index >= 0 ? "rerank" : "seen")}
+        </button>
+        {index < 0 && <button className="button secondary" aria-pressed={saved} onClick={() => actions.toggleSave(movie)}>
+          {saved ? <Check size={19} /> : <Bookmark size={19} />} {t(saved ? "saved" : "watchLater")}
+        </button>}
+      </div>
+      {description && <p className="synopsis">{description}</p>}
+      <div className="film-notes">
+        <label htmlFor="note">{t("privateNote")}</label>
+        <textarea id="note" value={note} onChange={(event) => onChangeNote(event.target.value)}
+          maxLength={4000} rows={3} placeholder={t("notePrompt")} />
+        <div>
+          <small>{note.length} / 4000</small>
+          <button className="text-button" disabled={note === (library.notes[movie.id] || "")} onClick={onSaveNote}>
+            {t(!note && library.notes[movie.id] ? "removeNote" : "saveNote")}
+          </button>
+        </div>
+      </div>
+      {index >= 0 && <button className="text-button danger" onClick={onRemove}>{t("removeRanking")}</button>}
+    </SheetBody>
+  );
+}

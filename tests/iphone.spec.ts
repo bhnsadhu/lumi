@@ -1,0 +1,210 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+function button(scope: Page | Locator, name: string) {
+  return scope.getByRole("button", { name, exact: !/^(View |I prefer )/.test(name) });
+}
+
+async function settle(page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all(document.getAnimations()
+      .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+      .map((animation) => animation.finished.catch(() => undefined)));
+  });
+}
+
+async function checkTarget(control: Locator) {
+  await expect(control).toBeVisible();
+  const bounds = await control.boundingBox();
+  expect(bounds, control.toString()).not.toBeNull();
+  expect(bounds!.width, control + " width").toBeGreaterThanOrEqual(44);
+  expect(bounds!.height, control + " height").toBeGreaterThanOrEqual(44);
+}
+
+async function checkInputs(scope: Locator) {
+  const small = await scope.locator("input:visible, textarea:visible, select:visible").evaluateAll(
+    (fields) => fields.filter((field) => parseFloat(getComputedStyle(field).fontSize) < 16)
+      .map((field) => field.outerHTML.slice(0, 120)),
+  );
+  expect(small, "Small form text can trigger zoom on focus").toEqual([]);
+}
+
+async function checkWidth(page: Page) {
+  const size = await page.evaluate(() => ({
+    document: document.documentElement.scrollWidth,
+    viewport: window.innerWidth,
+  }));
+  expect(size.document).toBeLessThanOrEqual(size.viewport);
+}
+
+async function checkSheet(page: Page, name: string) {
+  const sheet = page.getByRole("dialog", { name, exact: true });
+  await expect(sheet).toBeVisible();
+  await settle(page);
+  const box = (await sheet.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(box.x).toBeGreaterThanOrEqual(-1);
+  expect(box.y).toBeGreaterThanOrEqual(-1);
+  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 1);
+  expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
+  expect(box.y + box.height).toBeGreaterThanOrEqual(viewport.height - 32);
+  const overflowing = await sheet.locator(".dialog-header, .dialog-body").evaluateAll(
+    (parts) => parts.filter((part) => part.scrollWidth > part.clientWidth + 1).map((part) => part.className),
+  );
+  expect(overflowing, name + " horizontal overflow").toEqual([]);
+  await checkTarget(button(sheet, "Close dialog"));
+  await checkInputs(sheet);
+  return sheet;
+}
+
+async function openFilm(page: Page, title: string) {
+  await button(page.getByRole("banner"), "Search movies").tap();
+  const search = await checkSheet(page, "Search movies");
+  await search.getByRole("textbox").fill(title);
+  await button(search, "View " + title).tap();
+  return checkSheet(page, title);
+}
+
+const browserErrors = new WeakMap<Page, string[]>();
+test.beforeEach(async ({ page }) => {
+  const errors: string[] = [];
+  browserErrors.set(page, errors);
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("https://*.wikidata.org/**", (route) => route.abort());
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Seen any of these?" })).toBeVisible();
+});
+test.afterEach(({ page }) => {
+  expect(browserErrors.get(page), "Unexpected WebKit errors").toEqual([]);
+});
+
+for (const viewport of [
+  { width: 320, height: 568 },
+  { width: 390, height: 844 },
+  { width: 430, height: 932 },
+]) {
+  test.describe(viewport.width + "px iPhone", () => {
+    test.use({ viewport, screen: viewport });
+
+    test("all five tabs and their key actions fit within the viewport", async ({ page }) => {
+      const nav = page.getByRole("navigation", { name: "Mobile navigation" });
+      await expect(nav.getByRole("link")).toHaveCount(5);
+      await expect(page.locator('meta[name="viewport"]')).toHaveAttribute("content", /viewport-fit=cover/);
+      for (const id of ["rankings", "watchlist", "friends", "profile", "discover"]) {
+        const tab = nav.locator('a[href="#' + id + '"]');
+        await checkTarget(tab);
+        await tab.tap();
+        await expect(tab).toHaveAttribute("aria-current", "page");
+        await settle(page);
+        await checkWidth(page);
+        await checkInputs(page.getByRole("main"));
+        const bar = (await nav.boundingBox())!;
+        expect(bar.y + bar.height).toBeLessThanOrEqual(viewport.height + 1);
+        expect(bar.y + bar.height).toBeGreaterThanOrEqual(viewport.height - 1);
+      }
+      await checkTarget(button(page, "Search movies"));
+      await checkTarget(button(page, "Rank movie"));
+      await checkTarget(button(page, "Show other movies"));
+      await checkTarget(button(page, "Save Interstellar to watchlist"));
+      for (const filter of await page.getByRole("combobox").all()) await checkTarget(filter);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await settle(page);
+      const footer = (await page.locator(".page-footer a").first().boundingBox())!;
+      const bar = (await nav.boundingBox())!;
+      expect(footer.y + footer.height).toBeLessThanOrEqual(bar.y + 1);
+    });
+
+    test("long titles, notes and reaction choices fit in scrollable sheets", async ({ page }) => {
+      const title = "Everything Everywhere All at Once";
+      const detail = await openFilm(page, title);
+      await checkTarget(button(detail, "I’ve seen this"));
+      await checkTarget(button(detail, "Watch later"));
+      const note = detail.getByRole("textbox", { name: "Private note" });
+      await note.fill("A family story across universes.");
+      await button(detail, "Save note").tap();
+      await expect(button(detail, "Save note")).toBeDisabled();
+      await button(detail, "I’ve seen this").tap();
+      const ranking = await checkSheet(page, "How was it?");
+      for (const choice of ["Liked it", "It was okay", "Didn’t like it"]) {
+        await checkTarget(button(ranking, choice));
+      }
+      await button(ranking, "Liked it").tap();
+      await expect(ranking).toHaveCount(0);
+      await page.reload();
+      await openFilm(page, title);
+      await expect(note).toHaveValue("A family story across universes.");
+    });
+  });
+}
+
+test("touch workflow moves a saved movie into the ranking and keeps the result", async ({ page }) => {
+  const nav = page.getByRole("navigation", { name: "Mobile navigation" });
+  await button(page, "Rank La La Land").tap();
+  await button(await checkSheet(page, "How was it?"), "Liked it").tap();
+  await button(page, "Save Interstellar to watchlist").tap();
+  await page.reload();
+  await nav.getByRole("link", { name: "Watchlist" }).tap();
+  await button(page, "View Interstellar").tap();
+  const detail = await checkSheet(page, "Interstellar");
+  await expect(button(detail, "Saved")).toHaveAttribute("aria-pressed", "true");
+  await button(detail, "I’ve seen this").tap();
+  await button(await checkSheet(page, "How was it?"), "Liked it").tap();
+  const comparison = await checkSheet(page, "Which did you prefer?");
+  for (const title of ["Interstellar", "La La Land"]) {
+    await checkTarget(button(comparison, "I prefer " + title));
+  }
+  await button(comparison, "I prefer Interstellar").tap();
+  await expect(page.getByText("What do you want to watch?")).toBeVisible();
+  await nav.getByRole("link", { name: "Rankings" }).tap();
+  await expect(page.locator(".ranking-row")).toHaveCount(2);
+  await page.reload();
+  await expect(page.locator(".ranking-row .row-info strong")).toHaveText(["Interstellar", "La La Land"]);
+});
+
+test("manual movie entry and filters keep text large enough on iPhone", async ({ page }) => {
+  await button(page, "Search movies").tap();
+  const search = await checkSheet(page, "Search movies");
+  await button(search, "Add a movie manually").tap();
+  const form = await checkSheet(page, "Add a movie manually");
+  await form.getByLabel("Movie title").fill("The last matinee");
+  await form.getByLabel("Runtime in minutes").fill("118");
+  await checkTarget(button(form, "Continue"));
+  await button(form, "Continue").tap();
+  const detail = await checkSheet(page, "The last matinee");
+  await button(detail, "Watch later").tap();
+  await button(detail, "Close dialog").tap();
+  await page.goto("/#watchlist");
+  await page.getByRole("combobox", { name: "Runtime" }).selectOption("120");
+  await expect(button(page, "View The last matinee")).toBeVisible();
+});
+
+test("translated screens fit a narrow phone without horizontal page scrolling", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const code of ["es", "fr"]) {
+    await page.goto("/#profile");
+    await page.getByRole("combobox", { name: /^(Language|Idioma|Langue)/ }).selectOption(code);
+    await expect(page.locator("html")).toHaveAttribute("lang", code);
+    for (const id of ["discover", "watchlist", "friends", "rankings", "profile"]) {
+      const link = page.locator('.mobile-nav a[href="#' + id + '"]');
+      await link.tap();
+      await expect(link).toHaveAttribute("aria-current", "page");
+      await settle(page);
+      await checkWidth(page);
+    }
+  }
+});
+
+test("WebKit discovery, detail and reaction pass serious and critical accessibility checks", async ({ page }) => {
+  test.setTimeout(60_000);
+  for (const surface of ["discovery", "detail", "reaction"]) {
+    if (surface === "detail") await openFilm(page, "Past Lives");
+    if (surface === "reaction") await button(page, "I’ve seen this").tap();
+    await settle(page);
+    const { violations } = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect.soft(violations.filter(({ impact }) => impact === "serious" || impact === "critical")
+      .map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) })),
+    "WebKit accessibility issues on " + surface).toEqual([]);
+  }
+});

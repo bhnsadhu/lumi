@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./movies", () => ({
+  isRemoteMovie: () => false,
+  getMovie: (id: string) => movies.find((movie) => movie.id === id),
   movies: [
     { id: "parasite", genres: ["Thriller"] },
     { id: "whiplash", genres: ["Drama"] },
@@ -24,14 +26,19 @@ import {
   getRecommendations,
   insertRanking,
   LIBRARY_STORAGE_KEY,
-  rankScore,
+  compareNext,
+  midpoint,
+  parseBackup,
+  rankingRange,
+  rankMovie,
+  unrankMovie,
   readLibrary,
   saveLibrary,
   type Library,
 } from "./library";
 
 function emptyLibrary(overrides: Partial<Library> = {}): Library {
-  return { ranked: [], watchlist: [], notes: {}, likes: [], following: [], ...overrides };
+  return { ranked: [], reactions: {}, watchlist: [], notes: {}, likes: [], following: [], ...overrides };
 }
 
 describe("library persistence", () => {
@@ -71,6 +78,7 @@ describe("library persistence", () => {
     }));
     expect(readLibrary()).toEqual({
       ranked: ["parasite", "arrival"],
+      reactions: {},
       watchlist: ["past-lives"],
       notes: { parasite: "Keep this note" },
       likes: ["activity-1"],
@@ -137,20 +145,53 @@ describe("ranking", () => {
     expect(insertRanking(["a"], "b", NaN)).toEqual(["a", "b"]);
   });
 
-  it("maps relative rank consistently onto 10.0 through 6.0", () => {
-    expect([0, 1, 2].map((index) => rankScore(index, 3))).toEqual(["10.0", "8.0", "6.0"]);
-    expect(rankScore(0, 1)).toBe("10.0");
-    expect(rankScore(1, 6)).toBe("9.2");
-    for (let total = 2; total < 100; total += 1) {
-      const scores = Array.from({ length: total }, (_, index) => Number(rankScore(index, total)));
-      expect(scores[0]).toBe(10);
-      expect(scores.at(-1)).toBe(6);
-      expect(scores.every((score, index) => index === 0 || score <= scores[index - 1])).toBe(true);
+  it("groups reactions and only compares peers, excluding the movie being revised", () => {
+    const library = emptyLibrary({
+      ranked: ["parasite", "arrival", "whiplash", "aftersun"],
+      reactions: { parasite: "liked", arrival: "okay", whiplash: "okay", aftersun: "disliked" },
+      watchlist: ["alien"],
+    });
+    expect(rankingRange(library, "alien", "liked")).toEqual({ low: 0, high: 1 });
+    expect(rankingRange(library, "alien", "okay")).toEqual({ low: 1, high: 3 });
+    expect(rankingRange(library, "aftersun", "disliked")).toEqual({ low: 3, high: 3 });
+    const updated = rankMovie(library, "alien", "okay", 0);
+    expect(updated.ranked).toEqual(["parasite", "alien", "arrival", "whiplash", "aftersun"]);
+    expect(updated.watchlist).toEqual([]);
+    expect(unrankMovie(updated, "alien").reactions).toEqual(library.reactions);
+    expect(library.watchlist).toEqual(["alien"]);
+  });
+
+  it("leaves unreacted movies available to compare without fabricating a reaction", () => {
+    const legacy = emptyLibrary({ ranked: ["arrival", "parasite", "whiplash"] });
+    expect(rankingRange(legacy, "alien", "liked")).toEqual({ low: 0, high: 3 });
+    expect(rankMovie(legacy, "parasite", "okay", 2).reactions).toEqual({ parasite: "okay" });
+  });
+
+  it.each([0, 1, 2, 3, 6, 7, 128])("finds every rank with a binary search among %i movies", (count) => {
+    for (let target = 0; target <= count; target++) {
+      let range = { low: 0, high: count };
+      let steps = 0;
+      while (range.low < range.high) {
+        range = compareNext(range, target <= midpoint(range));
+        steps++;
+        expect(steps).toBeLessThanOrEqual(Math.ceil(Math.log2(count + 1)));
+      }
+      expect(range.low).toBe(target);
     }
   });
 
-  it.each([[0, 0], [-1, 3], [3, 3], [NaN, 2], [0, Infinity], [0.5, 2]])("does not invent a score for invalid position %s of %s", (index, total) => {
-    expect(rankScore(index, total)).toBe("—");
+  it("validates backups, including exports made before reactions", () => {
+    const library = emptyLibrary({ ranked: ["arrival"] });
+    const legacy = { ...library, reactions: undefined };
+    expect(parseBackup(JSON.stringify(legacy))).toEqual(library);
+    const updated = rankMovie(library, "whiplash", "liked", 0);
+    expect(parseBackup(JSON.stringify(updated))).toEqual(updated);
+    for (const invalid of [
+      {}, { ...updated, notes: null }, { ...updated, ranked: ["unknown"] },
+      { ...updated, watchlist: ["whiplash"] }, { ...updated, reactions: { whiplash: "bad" } },
+    ]) {
+      expect(() => parseBackup(JSON.stringify(invalid))).toThrow();
+    }
   });
 });
 
