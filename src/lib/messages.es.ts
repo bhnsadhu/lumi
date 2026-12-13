@@ -81,7 +81,7 @@ export const spanish: Messages = {
   recentOffline: "No se pudieron cargar los estrenos. Se muestra una selección guardada.",
   browseAll: "Explorar películas",
   browse: "Descubrir películas",
-  catalogComplete: "Ya valoraste todas las películas de esta selección.",
+  catalogComplete: "Ya valoraste o guardaste todas las películas de esta selección.",
   saveTitle: "Añadir {movie} a Por ver",
   unsaveTitle: "Quitar {movie} de Por ver",
   savedMessage: "Guardaste {movie} en Por ver",

@@ -29,6 +29,8 @@ The two requests share a 20-second deadline. The [catalog client](research/catal
 
 Opening Recent Releases shows the last successful selection in the current language while the live list refreshes. Returning to this screen or reconnecting can refresh it again, subject to the same cache and retry delays. There is no scheduled job. Each language has space on the device for up to 20 public film records. The cache excludes search terms, viewing history and personal scores. An empty live result replaces an older list. If a request fails, the viewer can retry and see any still-current entries.
 
+Discover combines the starter films and the latest results when the viewer returns to their picks. It also reads the current language’s saved selection on the next visit. This introduces new recommendations without making a network request on launch or moving a card during a tap. A new bookmark stays in place for immediate undo and leaves Discover on the next visit. Already-ranked titles stay out of the grid.
+
 On first use, a December 13, 2026 selection of 20 records provides a starting point. Both sources use the same rolling date cutoff. Each film ages out individually. The last bundled entry expires on February 9, 2027 UTC. Once all saved and bundled entries expire, fresh results require connectivity. Refresh the bundled selection from the same query when shipping an update and recheck provider redirects.
 
 ## Why availability remains a provider check

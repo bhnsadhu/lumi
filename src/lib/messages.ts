@@ -78,7 +78,7 @@ export const english = {
   recentOffline: "Couldn’t load recent releases. Showing a saved selection.",
   browseAll: "Browse movies",
   browse: "Discover movies",
-  catalogComplete: "You’ve ranked every movie here.",
+  catalogComplete: "You’ve ranked or saved every movie here.",
   saveTitle: "Save {movie} to watchlist",
   unsaveTitle: "Remove {movie} from watchlist",
   savedMessage: "Saved {movie} to your watchlist",

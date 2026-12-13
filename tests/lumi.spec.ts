@@ -83,8 +83,9 @@ test("new libraries are empty and a shuffled suggestion starts a real first rank
 test("watchlist survives reload, removal and undo", async ({ page }) => {
   await save(page, "Interstellar");
   await page.reload();
-  await expect(button(page, "Remove Interstellar from watchlist")).toBeVisible();
+  await expect(button(page, "View Interstellar")).toHaveCount(0);
   await page.goto("/#watchlist");
+  await expect(button(page, "Remove Interstellar from watchlist")).toBeVisible();
   await button(page, "Remove Interstellar from watchlist").click();
   await expect(button(page, "View Interstellar")).toHaveCount(0);
   await button(page, "Undo").last().click();
@@ -164,6 +165,8 @@ test("undo restores the preceding pair and cancellation keeps the saved film unr
   await button(comparison, "Close dialog").click();
   await page.reload();
   expect(await library(page)).toEqual(before);
+  await expect(button(page, "View Parasite")).toHaveCount(0);
+  await page.goto("/#watchlist");
   await expect(button(page, "Remove Parasite from watchlist")).toBeVisible();
 });
 
@@ -546,6 +549,8 @@ test("new releases refresh on return, respect backoff and survive an offline rel
   await expect(offline).toHaveCount(0);
   expect(requests).toBe(5);
   await page.reload();
+  await expect(button(page, "View Updated title")).toBeVisible();
+  expect(requests).toBe(5);
   await button(page, "New releases").click();
   await expect(offline).toBeVisible();
   await expect(button(page, "View Updated title")).toBeVisible();
@@ -553,4 +558,49 @@ test("new releases refresh on return, respect backoff and survive an offline rel
   await resume();
   await expect(page.locator(".new-releases time")).toHaveCount(0);
   await expect(button(page, "Try again")).toBeVisible();
+});
+
+test("Discover adopts live releases on return even without cache writes and keeps bookmarks steady", async ({ page }) => {
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("lumi-releases-v1:")) throw new DOMException("Full", "QuotaExceededError");
+      write.call(this, key, value);
+    };
+  });
+  let requests = 0;
+  const release = "A Quiet Horizon";
+  const date = { value: new Date(Date.now() - 86_400_000).toISOString() };
+  const film = { value: "http://www.wikidata.org/entity/Q100000105" };
+  await page.route("https://query.wikidata.org/sparql**", async (route) => {
+    requests++;
+    const query = new URL(route.request().url()).searchParams.get("query") || "";
+    const row = query.includes("wd:Q100000105")
+      ? { film, date, filmLabel: { value: release }, directorLabel: { value: "Christopher Nolan" } }
+      : { film, first: date };
+    await route.fulfill({ json: { results: { bindings: [row, row] } } });
+  });
+  const cards = page.locator(".library-grid .movie-name");
+  await expect(cards).toHaveCount(20);
+  await react(page, "Interstellar");
+  await expect(cards).toHaveCount(19);
+  const starters = await page.locator(".movie-trio button").allTextContents();
+  expect(requests).toBe(0);
+  await button(page, "New releases").click();
+  await expect(button(page, "View " + release)).toBeVisible();
+  await button(page, "Back to picks").click();
+  await expect(cards).toHaveCount(20);
+  await expect(cards.first()).toHaveText(release);
+  await expect(page.locator(".movie-trio button")).toHaveText(starters);
+  await button(page, "View " + release).click();
+  await expect(dialog(page, release)).toContainText("From the director of Interstellar, which you liked.");
+  await button(page, "Close dialog").click();
+  await save(page, release);
+  await expect(cards.first()).toHaveText(release);
+  await page.reload();
+  await expect(cards).toHaveCount(19);
+  await expect(button(page, "View " + release)).toHaveCount(0);
+  await page.goto("/#watchlist");
+  await expect(button(page, "View " + release)).toBeVisible();
+  expect(requests).toBe(2);
 });

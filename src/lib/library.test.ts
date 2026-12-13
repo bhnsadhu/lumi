@@ -23,6 +23,7 @@ import { movies } from "./movies";
 import {
   compareTaste,
   DEFAULT_LIBRARY,
+  discoverCatalog,
   getRecommendations,
   recommendationReason,
   serializeLibrary,
@@ -242,6 +243,24 @@ describe("taste agreement", () => {
 });
 
 describe("recommendations", () => {
+  it("extends Discover with distinct unsaved releases and ranks them by the same preferences", () => {
+    const library = emptyLibrary({ ranked: ["whiplash", "wd-Q2"], watchlist: ["arrival", "wd-Q3"],
+      reactions: { whiplash: "liked", "wd-Q2": "okay" } });
+    const release = { ...movies[1], id: "wd-Q1", title: "Fresh" };
+    const catalog = discoverCatalog(library.watchlist, [
+      release, { ...release, title: "Duplicate" }, { ...release, id: "wd-Q2" },
+      { ...release, id: "wd-Q3" }, { ...movies[0], title: "Duplicate starter" },
+    ]);
+    const picks = getRecommendations(library, catalog);
+    const ids = picks.map(({ id }) => id);
+    expect(picks[0]).toBe(release);
+    expect(recommendationReason(library, release)?.movie.id).toBe("whiplash");
+    expect(picks).toContain(movies[0]);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.filter((id) => [...library.watchlist, ...library.ranked].includes(id))).toEqual([]);
+    expect(picks).toHaveLength(movies.length - 1);
+  });
+
   it("excludes ranked movies, returns each candidate once, and leaves state unchanged", () => {
     const library = emptyLibrary({ ranked: ["parasite", "arrival"], watchlist: ["past-lives"] });
     const before = JSON.stringify(library);

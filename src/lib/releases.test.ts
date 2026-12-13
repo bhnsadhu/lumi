@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearMovieSearchCache } from "./movie-search";
 import { clearRegisteredMovies, getMovie, isReleaseDate, registerMovie, validateMovie } from "./movies";
-import { recentMovies, recentReleaseFallback } from "./releases";
+import { recentMovies, recentReleaseFallback, savedReleases } from "./releases";
 
 const today = "2026-12-13T03:00:00Z";
 function row(id: string, first: string) {
@@ -32,6 +32,21 @@ afterEach(() => {
 });
 
 describe("recent releases", () => {
+  it("only extends Discover with existing, in-window releases in the selected language", () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    expect(savedReleases("en")).toEqual([]);
+    stored.set("lumi-releases-v1:es", JSON.stringify([
+      ["wd-Q123", "2026-12-12", "El río", "", 105, []],
+      ["wd-Q124", "2026-10-14", "Antiguo", "", 120, []],
+    ]));
+    expect(savedReleases("fr")).toEqual([]);
+    expect(savedReleases("es-ES").map((movie) => movie.title)).toEqual(["El río"]);
+    expect(getMovie("wd-Q123")?.title).toBe("El río");
+    expect(getMovie("wd-Q124")).toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("keeps complete dates only and expires the bundled list instead of freezing it in time", () => {
     expect(isReleaseDate("2024-02-29")).toBe(true);
     for (const date of ["2026-11-31", "2026-02-29", "2026-12", "2026-10-15T00:00:00Z", null]) {

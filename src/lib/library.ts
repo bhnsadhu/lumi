@@ -252,6 +252,16 @@ export function recommendationReason(library: Library, movie: Movie) {
   return genreMatch;
 }
 
+/** Take one set of unsaved candidates per Discover visit. Starter metadata wins ties. */
+export function discoverCatalog(watchlist: string[], releases: Movie[]): Movie[] {
+  const seen = new Set(watchlist);
+  return [...movies, ...releases].filter(({ id }) => {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
 /** Prioritize liked directors and genres, then reduce repeated genres for variety. */
 export function getRecommendations(library: Library, catalog: Movie[] = movies): Movie[] {
   const rankedIds = new Set(library.ranked);

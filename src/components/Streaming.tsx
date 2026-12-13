@@ -104,7 +104,7 @@ export function Reason({ movie, library }: { movie: Movie; library: Library }) {
   })}</p>;
 }
 
-export function RecentReleases({ actions, onBack }: { actions: Actions; onBack: () => void }) {
+export function RecentReleases({ actions, onBack }: { actions: Actions; onBack: (fresh?: Movie[]) => void }) {
   const { t, language } = useLocale();
   const heading = useRef<HTMLHeadingElement>(null);
   const [attempt, setAttempt] = useState(0);
@@ -158,7 +158,10 @@ export function RecentReleases({ actions, onBack }: { actions: Actions; onBack: 
     <section className="new-releases">
       <div className="title-row">
         <h1 ref={heading} tabIndex={-1}>{t("recent")}</h1>
-        <button className="text-button" onClick={onBack}><ArrowLeft size={16} />{t("backToPicks")}</button>
+        <button className="text-button"
+          onClick={() => onBack(loading || offline ? undefined : currentReleases(titles))}>
+          <ArrowLeft size={16} />{t("backToPicks")}
+        </button>
       </div>
       <p>{t("releaseRange")}</p>
       {linked.length > 0 && <div className="service-links">

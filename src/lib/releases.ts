@@ -96,13 +96,21 @@ function savedSnapshot(language: string): Movie[] | null {
   }
 }
 
-export function recentReleaseFallback(locale = "en"): Movie[] {
-  const movies = savedSnapshot(releaseLanguage(locale)) ??
-    currentReleases(snapshot.map(readFacts).filter((movie): movie is Movie => !!movie));
+function registerReleases(movies: Movie[]): Movie[] {
   for (const movie of movies) {
     if (!getMovie(movie.id)) registerMovie(movie);
   }
   return movies.sort(newestFirst);
+}
+
+/** Discover only uses the public, localized selection already loaded on this device. */
+export function savedReleases(locale: string): Movie[] {
+  return registerReleases(savedSnapshot(releaseLanguage(locale)) ?? []);
+}
+
+export function recentReleaseFallback(locale = "en"): Movie[] {
+  return registerReleases(savedSnapshot(releaseLanguage(locale)) ??
+    currentReleases(snapshot.map(readFacts).filter((movie): movie is Movie => !!movie)));
 }
 
 type Release = { film?: { value?: string }; first?: { value?: string } };

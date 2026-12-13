@@ -2,8 +2,9 @@ import { RecentReleases } from "./Streaming";
 import { useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, ChevronDown, Clock3, RefreshCw, Share2 } from "lucide-react";
 import { useLocale } from "../lib/i18n";
-import { getRecommendations, insertRanking } from "../lib/library";
+import { discoverCatalog, getRecommendations, insertRanking } from "../lib/library";
 import { getMovie, movies, type Movie } from "../lib/movies";
+import { savedReleases } from "../lib/releases";
 import { Empty, lookup, meta, MovieRow, Poster, Save, type Actions } from "./Common";
 
 const firstSuggestions = ["la-la-land", "dune-part-two", "parasite"];
@@ -73,9 +74,15 @@ export function Collections({ actions, view, onShare, onSearch, onRank }: {
   const [sort, setSort] = useState("default");
   const isRanked = view === "rankings";
   const discover = view === "discover";
+  // Keep the grid stable while browsing. New bookmarks stay in place for undo
+  // until the next visit. Ranking a title still updates personal picks immediately.
+  function candidates(fresh?: Movie[]) {
+    return discover ? discoverCatalog(library.watchlist, fresh ?? savedReleases(language)) : [];
+  }
+  const [catalog, setCatalog] = useState(candidates);
   const forYou = library.ranked.some((id) => library.reactions[id] === "liked" && (getMovie(id)?.genres.length || getMovie(id)?.director));
-  const list = useMemo(() => view === "discover" ? getRecommendations(library)
-    : lookup(isRanked ? library.ranked : library.watchlist), [view, isRanked, library]);
+  const list = useMemo(() => discover ? getRecommendations(library, catalog)
+    : lookup(isRanked ? library.ranked : library.watchlist), [discover, isRanked, library, catalog]);
   const genres = [...new Set(list.flatMap((movie) => movie.genres))].sort((a, b) =>
     genreName(a).localeCompare(genreName(b), language));
   if (genre && !genres.includes(genre)) genres.unshift(genre);
@@ -90,7 +97,8 @@ export function Collections({ actions, view, onShare, onSearch, onRank }: {
   if (sort === "default" && view === "watchlist") filtered.reverse();
 
   if (discover && recent) {
-    return <RecentReleases actions={actions} onBack={() => {
+    return <RecentReleases actions={actions} onBack={(fresh) => {
+      setCatalog(candidates(fresh));
       setRecent(false);
       requestAnimationFrame(() => recentButton.current?.focus());
     }} />;

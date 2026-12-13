@@ -81,7 +81,7 @@ export const french: Messages = {
   recentOffline: "Impossible de charger les nouveautés. Voici une sélection enregistrée.",
   browseAll: "Parcourir les films",
   browse: "Découvrir des films",
-  catalogComplete: "Tu as classé tous les films de cette sélection.",
+  catalogComplete: "Tu as classé ou enregistré tous les films de cette sélection.",
   saveTitle: "Ajouter {movie} aux films à voir",
   unsaveTitle: "Retirer {movie} des films à voir",
   savedMessage: "Tu as ajouté {movie} à tes films à voir",
