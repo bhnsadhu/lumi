@@ -28,6 +28,9 @@ jobs:
       - run: npm ci --prefix backend
       - run: npm run check
       - run: npm run check --prefix backend
+      - run: node scripts/catalog/india.mjs --check
+      - run: node scripts/catalog/world.mjs --check
+      - run: node scripts/catalog/check-art.mjs
       - run: npm test
       - run: npm test --prefix backend
       - run: npm run test:interop --prefix backend

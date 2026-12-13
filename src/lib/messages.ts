@@ -13,6 +13,7 @@ export const english = {
   viewTitle: "View {movie}",
   search: "Search movies",
   searchPrompt: "Title, director, year or language",
+  openPosters: "Posters on TMDB",
   seePoster: "View poster and credits",
   resized: "Resized for display",
   allFilms: "All films",

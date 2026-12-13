@@ -1,4 +1,4 @@
-import { getArt } from "../lib/artwork";
+import { getArt, posterGallery } from "../lib/artwork";
 import { normalizeSearch as normalize } from "../lib/film-languages";
 import { filmIndex, languageList, matchFilms } from "../lib/catalog";
 import { Reason, WatchOptions } from "./Streaming";
@@ -190,6 +190,7 @@ export function MovieDetail({ movie, actions, onBack, onRemove, note, onChangeNo
   const reaction = library.reactions[movie.id];
   const languages = languageList(movie.id, language);
   const art = getArt(movie.id);
+  const gallery = posterGallery(movie.id);
   return (
     <SheetBody title={movie.title} onBack={onBack}>
       <div className="film-detail">
@@ -201,6 +202,9 @@ export function MovieDetail({ movie, actions, onBack, onRemove, note, onChangeNo
           {languages && <p>{languages}</p>}
           {index >= 0 && <strong className="personal-rank">{t("yourRank", { number: index + 1 })}
             {reaction && " · " + t(reaction)}</strong>}
+          {!art && gallery && <a className="text-button" target="_blank" rel="noreferrer" href={gallery}>
+            {t("openPosters")} <ExternalLink size={15} />
+          </a>}
           {movie.source && <a className="text-button" target="_blank" rel="noreferrer" href={movie.source}>
             {t("movieSource")} <ExternalLink size={15} />
           </a>}

@@ -1,12 +1,20 @@
 # Movie catalog and artwork
 
-Lumi includes 20 starter films. The factual references below cover titles, release years, directors and running times. The summaries are original writing. Genre labels use a small editorial vocabulary to keep filtering consistent.
+The December 13, 2026 snapshot has 6,545 films. The [Indian selection](research/india.md) contributes 3,343 and [world cinema](research/world.md) contributes 3,182. The remaining 20 are the original starter films. The factual references below cover titles, release years, directors and running times. The summaries are original writing. Genre labels use a small editorial vocabulary to keep filtering consistent.
 
 ## Title cards
 
 [TitleArt.tsx](../src/components/TitleArt.tsx) draws an original vector illustration for each starter film. The piano keys, planetary orbits, books and other motifs use geometric shapes, with titles set in Onest. Each film keeps the same illustration across discovery, search, ranking and shared lists. The full title and movie details appear in the interface for accessibility.
 
-Search results from [Wikidata](https://www.wikidata.org/) and manually added films get a geometric design derived from the movie identifier. Rendering requires no image service, external artwork URL or poster credentials. The legacy poster field remains empty for backup compatibility. Lumi ignores image addresses in imported metadata.
+Thirteen films have [credited posters](../src/art/credits.json). Open a movie and choose **View poster and credits** to see the complete image, artist or publisher, source and license. The files were resized and recompressed. The [rights ledger](research/artwork.json) pairs each original source revision with hashes of the original and distributed JPEG. Run `node scripts/catalog/check-art.mjs` before distributing. Confirm public-domain status in each target territory and review licensing conditions for the distribution channel.
+
+Six Indian movies have original illustrations, including *RRR* and *3 Idiots*. Other films without poster art use a stable geometric design. The app loads artwork only from its own bundle. Imported data cannot add image URLs.
+
+## Poster galleries
+
+The [gallery index](../src/data/galleries.json) uses the public [Wikidata film identifier P4947](https://www.wikidata.org/wiki/Property:P4947). A visible **Posters on TMDB** link opens an external gallery when the film has a single mapping and no local poster. There is no remote image request while browsing. Gallery availability, titles and individual posters can change. No TMDB API keys or images are bundled. Review [TMDB’s commercial terms](https://www.themoviedb.org/api-terms-of-use) before any integration.
+
+Rebuild with `node scripts/catalog/galleries.mjs --refresh /tmp/lumi-galleries`. Use a fresh directory for a new snapshot, or the existing one after a network interruption. Observe Retry-After before resuming. `--offline` requires a complete cache. `--partial` is for local testing of completed batches.
 
 ## Starter film references
 

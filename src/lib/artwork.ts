@@ -1,3 +1,4 @@
+import galleries from "../data/galleries.json";
 import credits from "../art/credits.json";
 
 // The manifest and files ship together. A movie or backup cannot supply a URL.
@@ -14,3 +15,12 @@ const india = new Map([
   ["wd-Q67200663", "0% 100%"], ["wd-Q86751411", "50% 100%"], ["wd-Q20762668", "100% 100%"],
 ]);
 export function illustratedCell(id: string) { return india.get(id); }
+
+// Open the provider's gallery only on explicit request. These public film
+// numbers come from Wikidata, never from a saved library or an API key.
+export function posterGallery(id: string) {
+  if (!Object.hasOwn(galleries, id)) return undefined;
+  const gallery = galleries[id as keyof typeof galleries];
+  if (!Number.isSafeInteger(gallery) || gallery < 1) return undefined;
+  return `https://www.themoviedb.org/movie/${gallery}/images/posters`;
+}

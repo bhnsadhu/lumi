@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { browseFilms, filmIndex, filmLanguages, indianIds, matchFilms } from "./catalog";
 import { emptyLibrary, parseBackup, serializeLibrary } from "./library";
 import { getMovie, movies, validateMovie } from "./movies";
-import { getArt } from "./artwork";
+import { getArt, posterGallery } from "./artwork";
 import credits from "../art/credits.json";
 
 const all = browseFilms(movies);
@@ -32,6 +32,13 @@ describe("offline movie catalog", () => {
     for (const term of ["Telugu", "తెలుగు", "Rajamouli 2022"]) {
       expect(search(term).some(({ title }) => title === "RRR")).toBe(true);
     }
+  });
+
+  it("opens only known public galleries and ignores imported URLs", () => {
+    expect(posterGallery("interstellar")).toBe("https://www.themoviedb.org/movie/157336/images/posters");
+    expect(posterGallery("wd-Q60424165")).toBe("https://www.themoviedb.org/movie/579974/images/posters");
+    expect(posterGallery("custom-12")).toBeUndefined();
+    expect(posterGallery("https://example.com")).toBeUndefined();
   });
 
   it("links every printed poster to a movie and a credit", () => {

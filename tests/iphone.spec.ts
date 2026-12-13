@@ -311,6 +311,8 @@ test("Indian cinema filters, Telugu search, poster credits and saved films work 
   await button(search, "View RRR 2022").tap();
   const rrr = await checkSheet(page, "RRR");
   await expect(rrr).toContainText("Telugu");
+  await expect(rrr.getByRole("link", { name: "Posters on TMDB" }))
+    .toHaveAttribute("href", "https://www.themoviedb.org/movie/579974/images/posters");
   await button(rrr, "Watch later").tap();
   await button(rrr, "Close dialog").tap();
   await page.goto("/#watchlist");

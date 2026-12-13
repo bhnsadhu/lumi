@@ -15,6 +15,7 @@ export const spanish: Messages = {
   viewTitle: "Ver ficha de {movie}",
   search: "Buscar películas",
   searchPrompt: "Título, dirección, año o idioma",
+  openPosters: "Carteles en TMDB",
   seePoster: "Ver cartel y créditos",
   resized: "Tamaño ajustado",
   allFilms: "Todo",
