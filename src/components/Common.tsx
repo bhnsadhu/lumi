@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowLeft, Bookmark, BookmarkCheck, ChevronRight, Film, X } from "lucide-react";
+import { ArrowLeft, Bookmark, BookmarkCheck, ChevronRight, X } from "lucide-react";
 import { useLocale } from "../lib/i18n";
 import { formatRuntime, getMovie, type Movie } from "../lib/movies";
 import type { Library } from "../lib/library";
+import { TitleArt as Poster } from "./TitleArt";
 
 export interface Actions {
   library: Library;
@@ -23,17 +24,7 @@ export function meta(movie: Movie, includeDirector = false) {
     .filter(Boolean).join(" · ");
 }
 
-export function Poster({ movie, eager = false }: { movie: Movie; eager?: boolean }) {
-  const [failed, setFailed] = useState("");
-  return !movie.poster || movie.poster === failed ? (
-    <span className="poster poster-fallback" aria-hidden="true">
-      <Film size={26} /><span>{movie.title}</span>
-    </span>
-  ) : (
-    <img className="poster" src={movie.poster} alt="" loading={eager ? "eager" : "lazy"}
-      onError={() => setFailed(movie.poster)} width="400" height="600" />
-  );
-}
+export { Poster };
 
 export function Save({ movie, actions }: { movie: Movie; actions: Actions }) {
   const { t } = useLocale();

@@ -28,7 +28,7 @@ export function Ranking({ movie, library, onComplete, onBack }: {
     return (
       <SheetBody title={t("reactionPrompt")} onBack={onBack}>
         <div className="rank-intro">
-          <Poster movie={movie} eager />
+          <Poster movie={movie} />
           <h3>{movie.title}</h3>
           <p>{meta(movie, true)}</p>
         </div>
@@ -68,7 +68,7 @@ export function Ranking({ movie, library, onComplete, onBack }: {
           <button key={candidate.id} className="compare-movie"
             aria-label={t("prefer", { movie: [candidate.title, meta(candidate)].filter(Boolean).join(" ") })}
             onClick={() => advance(session.reaction, compareNext(range, candidate.id === movie.id))}>
-            <Poster movie={candidate} eager />
+            <Poster movie={candidate} />
             <strong>{candidate.title}</strong>{" "}
             <small>{meta(candidate)}</small>
           </button>

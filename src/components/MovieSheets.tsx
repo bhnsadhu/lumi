@@ -165,7 +165,7 @@ export function MovieDetail({ movie, actions, onBack, onRemove, note, onChangeNo
   return (
     <SheetBody title={movie.title} onBack={onBack}>
       <div className="film-detail">
-        <Poster movie={movie} eager />
+        <Poster movie={movie} />
         <div>
           <strong>{meta(movie)}</strong>
           {movie.director && <p>{movie.director}</p>}

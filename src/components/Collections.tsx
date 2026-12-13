@@ -36,7 +36,7 @@ function Starter({ actions }: { actions: Actions }) {
         {trio.map((movie, index) => (
           <button key={movie.id} aria-label={t(personal ? "viewTitle" : "rankTitle", { movie: (personal ? "#" + (index + 1) + " " : "") + movie.title })}
             onClick={() => personal ? actions.viewMovie(movie) : actions.rank(movie)}>
-            <Poster movie={movie} eager />
+            <Poster movie={movie} />
             <span>{personal && "#" + (index + 1) + " "}{movie.title}</span>
           </button>
         ))}
@@ -45,13 +45,13 @@ function Starter({ actions }: { actions: Actions }) {
   );
 }
 
-function MovieCard({ movie, actions, index }: { movie: Movie; actions: Actions; index: number }) {
+function MovieCard({ movie, actions }: { movie: Movie; actions: Actions }) {
   const { t } = useLocale();
   return (
     <article className="movie-card">
       <button className="movie-open" onClick={() => actions.viewMovie(movie)}
         aria-label={t("viewTitle", { movie: [movie.title, meta(movie)].filter(Boolean).join(" ") })}>
-        <Poster movie={movie} eager={index < 6} />
+        <Poster movie={movie} />
         <strong className="movie-name">{movie.title}</strong>{" "}
         <small>{meta(movie)}</small>
       </button>
@@ -189,7 +189,7 @@ export function Collections({ actions, view, onShare, onSearch, onRank }: {
         </ol>
       ) : (
         <div className="library-grid">
-          {filtered.map((movie, index) => <MovieCard key={movie.id} movie={movie} index={index} actions={actions} />)}
+          {filtered.map((movie) => <MovieCard key={movie.id} movie={movie} actions={actions} />)}
         </div>
       )}
     </>

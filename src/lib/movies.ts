@@ -7,7 +7,6 @@ export interface Movie {
   genres: string[];
   poster: string;
   description: string;
-  backdrop?: string;
   source?: string;
   releaseDate?: string;
 }
@@ -20,10 +19,9 @@ export const movies: Movie[] = [
     runtime: 169,
     director: "Christopher Nolan",
     genres: ["Sci-Fi", "Adventure", "Drama"],
-    poster: "/posters/interstellar.webp",
+    poster: "",
     description:
       "A pilot leaves his family and a dying Earth to search beyond the solar system for a place humanity can call home.",
-    backdrop: "/backdrops/interstellar.webp",
   },
   {
     id: "dune-part-two",
@@ -32,7 +30,7 @@ export const movies: Movie[] = [
     runtime: 165,
     director: "Denis Villeneuve",
     genres: ["Sci-Fi", "Adventure"],
-    poster: "/posters/dune-part-two.webp",
+    poster: "",
     description:
       "Paul Atreides joins the Fremen on Arrakis, where love, revenge, and a dangerous prophecy pull him toward power.",
   },
@@ -43,7 +41,7 @@ export const movies: Movie[] = [
     runtime: 106,
     director: "Celine Song",
     genres: ["Romance", "Drama"],
-    poster: "/posters/past-lives.webp",
+    poster: "",
     description:
       "Childhood friends Nora and Hae Sung reconnect across continents, confronting the lives they chose and the one they might have shared.",
   },
@@ -54,7 +52,7 @@ export const movies: Movie[] = [
     runtime: 124,
     director: "Wim Wenders",
     genres: ["Drama"],
-    poster: "/posters/perfect-days.webp",
+    poster: "",
     description:
       "A Tokyo toilet cleaner finds small pleasures in music, books, and trees as unexpected encounters interrupt his daily routine.",
   },
@@ -65,7 +63,7 @@ export const movies: Movie[] = [
     runtime: 101,
     director: "Charlotte Wells",
     genres: ["Drama"],
-    poster: "/posters/aftersun.webp",
+    poster: "",
     description:
       "An adult daughter revisits the home videos and fragmented memories of a summer holiday with her young father.",
   },
@@ -76,7 +74,7 @@ export const movies: Movie[] = [
     runtime: 100,
     director: "Wes Anderson",
     genres: ["Comedy", "Adventure"],
-    poster: "/posters/the-grand-budapest-hotel.webp",
+    poster: "",
     description:
       "A devoted concierge and his lobby boy become entangled in a stolen painting, a family fortune, and a changing Europe.",
   },
@@ -87,7 +85,7 @@ export const movies: Movie[] = [
     runtime: 103,
     director: "Peter Weir",
     genres: ["Comedy", "Drama", "Sci-Fi"],
-    poster: "/posters/the-truman-show.webp",
+    poster: "",
     description:
       "An ordinary man begins to suspect that his picture-perfect hometown and everyone in it are part of an elaborate production.",
   },
@@ -98,7 +96,7 @@ export const movies: Movie[] = [
     runtime: 139,
     director: "Daniel Kwan & Daniel Scheinert",
     genres: ["Sci-Fi", "Adventure", "Comedy"],
-    poster: "/posters/everything-everywhere-all-at-once.webp",
+    poster: "",
     description:
       "A laundromat owner discovers alternate versions of herself while trying to save her family and the multiverse.",
   },
@@ -109,7 +107,7 @@ export const movies: Movie[] = [
     runtime: 132,
     director: "Bong Joon Ho",
     genres: ["Thriller", "Drama"],
-    poster: "/posters/parasite.webp",
+    poster: "",
     description:
       "A struggling family works its way into a wealthy household, until a hidden secret threatens their carefully constructed new life.",
   },
@@ -120,7 +118,7 @@ export const movies: Movie[] = [
     runtime: 116,
     director: "Denis Villeneuve",
     genres: ["Sci-Fi", "Drama"],
-    poster: "/posters/arrival.webp",
+    poster: "",
     description:
       "A linguist must learn to communicate with mysterious visitors before fear and political tensions turn first contact into conflict.",
   },
@@ -131,7 +129,7 @@ export const movies: Movie[] = [
     runtime: 98,
     director: "Wong Kar-wai",
     genres: ["Romance", "Drama"],
-    poster: "/posters/in-the-mood-for-love.webp",
+    poster: "",
     description:
       "Two neighbors in 1960s Hong Kong form a quiet bond after discovering their spouses are having an affair.",
   },
@@ -142,7 +140,7 @@ export const movies: Movie[] = [
     runtime: 106,
     director: "Damien Chazelle",
     genres: ["Drama", "Music"],
-    poster: "/posters/whiplash.webp",
+    poster: "",
     description:
       "An ambitious young jazz drummer pushes himself to the edge under a teacher whose pursuit of greatness turns cruel.",
   },
@@ -153,7 +151,7 @@ export const movies: Movie[] = [
     runtime: 120,
     director: "David Fincher",
     genres: ["Drama"],
-    poster: "/posters/the-social-network.webp",
+    poster: "",
     description:
       "A Harvard student builds a social network that changes the world while friendships and questions of ownership unravel around him.",
   },
@@ -164,7 +162,7 @@ export const movies: Movie[] = [
     runtime: 128,
     director: "Damien Chazelle",
     genres: ["Romance", "Music", "Drama"],
-    poster: "/posters/la-la-land.webp",
+    poster: "",
     description:
       "An aspiring actor and a jazz pianist fall in love in Los Angeles as their ambitions begin to pull them in different directions.",
   },
@@ -175,7 +173,7 @@ export const movies: Movie[] = [
     runtime: 108,
     director: "Michel Gondry",
     genres: ["Romance", "Sci-Fi", "Drama"],
-    poster: "/posters/eternal-sunshine.webp",
+    poster: "",
     description:
       "After a painful breakup, a man has his memories of a relationship erased and discovers he wants to hold on to them.",
   },
@@ -186,7 +184,7 @@ export const movies: Movie[] = [
     runtime: 124,
     director: "Hayao Miyazaki",
     genres: ["Animation", "Fantasy", "Adventure"],
-    poster: "/posters/spirited-away.webp",
+    poster: "",
     description:
       "A young girl enters a spirit world and takes a job in a magical bathhouse to rescue her parents and find her way home.",
   },
@@ -197,7 +195,7 @@ export const movies: Movie[] = [
     runtime: 120,
     director: "Céline Sciamma",
     genres: ["Romance", "Drama"],
-    poster: "/posters/portrait-of-a-lady-on-fire.webp",
+    poster: "",
     description:
       "A painter secretly observes a reluctant bride-to-be on an isolated island, and their growing intimacy changes the portrait.",
   },
@@ -208,7 +206,7 @@ export const movies: Movie[] = [
     runtime: 128,
     director: "Joachim Trier",
     genres: ["Romance", "Comedy", "Drama"],
-    poster: "/posters/the-worst-person-in-the-world.webp",
+    poster: "",
     description:
       "A young woman in Oslo moves between relationships and careers while trying to work out what kind of life she wants.",
   },
@@ -219,7 +217,7 @@ export const movies: Movie[] = [
     runtime: 111,
     director: "Barry Jenkins",
     genres: ["Drama"],
-    poster: "/posters/moonlight.webp",
+    poster: "",
     description:
       "Three chapters follow a young man growing up in Miami as he searches for connection, identity, and the freedom to be himself.",
   },
@@ -230,7 +228,7 @@ export const movies: Movie[] = [
     runtime: 135,
     director: "Greta Gerwig",
     genres: ["Drama", "Romance"],
-    poster: "/posters/little-women.webp",
+    poster: "",
     description:
       "The March sisters grow up, fall in love, and pursue their ambitions while discovering what family and independence mean to each of them.",
   },
