@@ -64,6 +64,7 @@ platform :ios do
       output_directory: File.join(PROJECT_ROOT, "ios/build"),
       output_name: "Lumi.ipa"
     )
+    Dir.chdir(PROJECT_ROOT) { sh("node", "scripts/verify-ipa.mjs") }
   end
 
   desc "Build and upload to TestFlight; do not invite or distribute to testers"

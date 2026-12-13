@@ -26,7 +26,9 @@ Use `npm run ios:release` to prepare Xcode with accounts enabled. Run it after a
 
 ## Signing and TestFlight
 
-The existing paid Apple developer team is selected in the Xcode project. A signed archive and App Store distribution export have been verified. Xcode automatic signing may create the required Lumi provisioning profile. The lanes do not revoke certificates or change another app's signing setup. The account holder must accept any updated Apple agreements before Apple permits distribution signing.
+The existing Apple developer team is selected in the Xcode project. Xcode automatic signing may create the required Lumi provisioning profile. The lanes do not revoke certificates or change another app's signing setup. The account holder must accept any updated Apple agreements before Apple permits distribution signing.
+
+After export, Fastlane [inspects the signed IPA](../scripts/verify-ipa.mjs) before any upload can start. It checks the Apple signature, iPhone target, bundle identity, debugging entitlement, app privacy manifest and absence of legacy artwork. The packaged web files must match the current release build byte for byte. To repeat the check on macOS, leave the matching `dist` directory in place and run `node scripts/verify-ipa.mjs` from the repository root.
 
 Create the App Store Connect app record for `com.bhanusadhu.lumi` before uploading. The beta lane can use the existing Xcode account without an API key. For repeatable headless uploads on another machine, the optional API-key path below is supported.
 
