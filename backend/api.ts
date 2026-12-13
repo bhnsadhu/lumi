@@ -52,7 +52,11 @@ function limiter() {
 }
 
 export function allowedOrigins(devOrigins = "") {
-  const origins = new Set(["https://lumi.bhanusadhu.com", "capacitor://localhost"]);
+  // These two default domains serve the same static release as the custom domain.
+  const origins = new Set([
+    "https://lumi.bhanusadhu.com", "capacitor://localhost",
+    "https://lumi-ba457.web.app", "https://lumi-ba457.firebaseapp.com",
+  ]);
   for (const origin of devOrigins.split(",").map((item) => item.trim()).filter(Boolean)) {
     if (!/^http:\/\/(localhost|127\.0\.0\.1):(4173|4187|5173)$/.test(origin)) {
       throw new Error("Invalid development origin");

@@ -208,9 +208,19 @@ test("limits authenticated bursts and rejects excess operations before changing 
   assert.equal((await get("b")).revision, 0);
 });
 
+test("only Lumi's own hosting domains and native app can use the API by default", () => {
+  assert.deepEqual(allowedOrigins(), new Set([
+    "https://lumi.bhanusadhu.com", "capacitor://localhost",
+    "https://lumi-ba457.web.app", "https://lumi-ba457.firebaseapp.com",
+  ]));
+  for (const origin of ["https://lumi-ba457.web.app.example.org", "https://other.firebaseapp.com", "http://lumi-ba457.web.app"]) {
+    assert.equal(allowedOrigins().has(origin), false);
+  }
+});
+
 test("opt-in test origins are limited to known loopback ports", () => {
   assert.equal(allowedOrigins().has("http://localhost:5173"), false);
-  assert.equal(allowedOrigins("http://localhost:5173,http://127.0.0.1:4187").size, 4);
+  assert.equal(allowedOrigins("http://localhost:5173,http://127.0.0.1:4187").size, allowedOrigins().size + 2);
   for (const bad of ["*", "null", "http://localhost:8000", "http://localhost:5173.example.org"]) {
     assert.throws(() => allowedOrigins(bad), /Invalid development origin/);
   }
