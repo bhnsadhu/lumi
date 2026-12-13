@@ -100,6 +100,13 @@ async function signIn(page: Page) {
   await expect(page.getByText(m.synced)).toBeVisible();
 }
 
+async function refreshAccount(page: Page, account: Account) {
+  account.revision++;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => page.evaluate(key =>
+    JSON.parse(localStorage.getItem(key) || "{}").base?.revision, cache)).toBe(account.revision);
+}
+
 async function signupWithDelayedEmail(page: Page, language: keyof typeof accountMessages = "en") {
   const m = accountMessages[language];
   await page.evaluate(() => {
@@ -441,10 +448,7 @@ test("a refresh updates untouched notes and asks before replacing a draft on sav
   const field = sheet.getByLabel(english.privateNote);
   const refresh = async (text: string) => {
     service.account.library.notes.arrival = text;
-    service.account.revision++;
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expect.poll(() => page.evaluate(key =>
-      JSON.parse(localStorage.getItem(key) || "{}").base?.revision, cache)).toBe(service.account.revision);
+    await refreshAccount(page, service.account);
   };
   await refresh("Updated on another device");
   await expect(field).toHaveValue("Updated on another device");
@@ -468,6 +472,36 @@ test("a refresh updates untouched notes and asks before replacing a draft on sav
   await expect(sheet).toBeHidden();
   await expect.poll(() => service.account.library.notes.arrival).toBe("Keep this draft");
   expect(service.writes).toBe(1);
+});
+
+test("a refresh restarts a comparison only when the rankings or reactions change", async ({ page }) => {
+  const service = await openProfile(page);
+  const { library } = service.account;
+  library.ranked = ["arrival"];
+  library.reactions.arrival = "liked";
+  await signIn(page);
+  await page.getByRole("link", { name: english.discover, exact: true }).tap();
+  const sheet = await openAccountSheet(page, "Rank La La Land");
+  await button(page, english.liked).tap();
+  const opponent = sheet.getByRole("button", { name: /^I prefer Arrival/ });
+  await expect(opponent).toBeVisible();
+
+  library.notes.arrival = "Edited elsewhere";
+  await refreshAccount(page, service.account);
+  await expect(opponent).toBeVisible();
+
+  library.reactions.arrival = "okay";
+  await refreshAccount(page, service.account);
+  await expect(sheet.getByRole("heading", { name: english.reactionPrompt })).toBeVisible();
+  await button(page, english.okay).tap();
+  await expect(opponent).toBeVisible();
+
+  library.ranked = [];
+  library.reactions = {};
+  await refreshAccount(page, service.account);
+  await expect(sheet.getByRole("heading", { name: english.reactionPrompt })).toBeVisible();
+  await expect(sheet.getByRole("heading", { name: "La La Land" })).toBeVisible();
+  expect(service.writes).toBe(0);
 });
 
 test("undoing a synced rank removal restores its position, reaction and viewing history only", async ({ page }) => {

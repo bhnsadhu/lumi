@@ -8,7 +8,7 @@ import { socialMessages } from "../lib/social-messages";
 import { useLocale } from "../lib/i18n";
 import { lookupMovies } from "../lib/movie-search";
 import type { Movie } from "../lib/movies";
-import { canShareRankingLink, shareRankingLink } from "../lib/platform";
+import { canShareRankingLink, isShareCancellation, shareRankingLink } from "../lib/platform";
 import { Sheet, SheetBody, type Actions } from "./Common";
 import { SharedList } from "./SharedList";
 import { forgetInvitation, pendingInvitation, rememberInvitation } from "../lib/invitations";
@@ -86,7 +86,7 @@ function Invite({ ownCode }: { ownCode: string }) {
         setFeedback("copied");
       }
     } catch (error) {
-      if (error instanceof Error && (error.name === "AbortError" || /cancel/i.test(error.message))) return;
+      if (share && isShareCancellation(error)) return;
       setFeedback("copyManually");
     }
   }

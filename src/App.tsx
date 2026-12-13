@@ -242,9 +242,12 @@ function Lumi() {
           onChangeNote={(text) => setDraft(text === savedNote ? null : { text, base: draft?.base ?? savedNote })}
           onSaveNote={() => noteConflict ? setPending("saveNote") : saveNote()}
           onRemove={() => transition(() => remove(screen.movie))} />;
-      case "ranking":
-        return <Ranking movie={screen.movie} library={library} onBack={previous}
+      case "ranking": {
+        // A comparison's range belongs to one order and set of reaction groups.
+        const order = JSON.stringify(library.ranked.map(id => [id, library.reactions[id]]));
+        return <Ranking key={order} movie={screen.movie} library={library} onBack={previous}
           onComplete={(reaction, position) => complete(screen.movie, reaction, position)} />;
+      }
       case "sample":
         return <SampleProfile sample={screen.sample} actions={actions} />;
       case "share":

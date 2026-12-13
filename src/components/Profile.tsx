@@ -1,5 +1,5 @@
 import { ProfileServices } from "./Streaming";
-import { exportLibraryFile } from "../lib/platform";
+import { exportLibraryFile, isShareCancellation } from "../lib/platform";
 import { useRef } from "react";
 import { ChevronRight, Download, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -21,7 +21,7 @@ export function Profile({ actions, onReset, onRestore }: {
     try {
       await exportLibraryFile(serializeLibrary(library));
     } catch (error) {
-      if (!(error instanceof DOMException && error.name === "AbortError")) toast.error(t("exportError"));
+      if (!isShareCancellation(error)) toast.error(t("exportError"));
     }
   }
   async function readFile(file: File) {

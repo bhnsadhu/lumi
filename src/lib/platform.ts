@@ -1,5 +1,11 @@
 import { Capacitor } from "@capacitor/core";
 
+// Web Share uses AbortError. The iOS Share plugin rejects with this message
+// when the sheet closes without an activity being selected.
+export function isShareCancellation(error: unknown): boolean {
+  return error instanceof Error && (error.name === "AbortError" || error.message === "Share canceled");
+}
+
 export function canShareRankingLink(): boolean {
   return Capacitor.isNativePlatform() || typeof navigator.share === "function";
 }

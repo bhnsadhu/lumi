@@ -72,11 +72,11 @@ The web and iPhone apps rank films locally and search Wikidata directly. The [AP
 
 | Check | What passed |
 | --- | --- |
-| **107** client tests | Ranking, taste comparisons, catalog recovery, sharing and account state |
+| **109** client tests | Ranking, taste comparisons, catalog recovery, sharing and account state |
 | **33** backend tests | Identity checks, private data boundaries, moderation and deletion |
 | **6** integration scenarios | Real client edits through the API and the restricted PostgreSQL role |
 | **31** guest browser tests | Desktop Chrome and iPhone WebKit journeys, including keyboard focus, touch targets and automated accessibility checks |
-| **26** account WebKit tests | Isolated identity fixtures for signup, conflicts, invitations, account switching and recovery |
+| **27** account WebKit tests | Isolated identity fixtures for signup, conflicts, invitations, account switching and recovery |
 
 **Live service check.** [Two disposable accounts](docs/live-checks.md) exercised verification, password reset, sync, approved follows, ranking privacy, reporting, blocking and deletion on Firebase and Neon. The reset email landed in spam.
 

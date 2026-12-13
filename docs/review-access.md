@@ -15,7 +15,7 @@ Lumi ranks movies and helps people decide what to watch. It does not stream or s
 
 **Try ranking without signing in.** Choose Dune: Part Two and La La Land on Discover. Choose Liked it for both, then pick La La Land. Open Whiplash to see the recommendation based on the director. Tap Watch later. Quit and reopen Lumi to check Rankings and Watchlist. You → Export library opens the iOS share sheet with a JSON backup. You → Restore library asks for confirmation before replacing a list.
 
-**Try sync.** Sign in under You. Import guest library is optional and changes the account's library. Save a movie and wait for Library synced. Sign in to the same account on another installation to see it there.
+**Try sync.** Sign in under You. Skip Import guest library on the primary account to preserve the prepared rankings. Save a movie and wait for Library synced. Sign in to the same account on another installation to see it there. If you want to test guest import, use the disposable login. Import replaces the destination library.
 
 **Try Friends.** The primary account follows the second account. Open its rankings to compare movies. Choose Accept under Follow requests to share rankings in the other direction. Each approval shares up to 25 ranked public films. Private notes, manually entered titles and watchlists stay private. Manage connection includes Report account and Block. Blocking removes both follow directions.
 

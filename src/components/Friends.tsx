@@ -1,4 +1,4 @@
-import { canShareRankingLink, shareRankingLink } from "../lib/platform";
+import { canShareRankingLink, isShareCancellation, shareRankingLink } from "../lib/platform";
 import { useEffect, useState } from "react";
 import { Check, ChevronRight, Copy, Heart, Plus, Share2 } from "lucide-react";
 import { type Library } from "../lib/library";
@@ -152,7 +152,7 @@ export function ShareRankings({ library }: { library: Library }) {
     try {
       await shareRankingLink(url, t("shareTitle"));
     } catch (error) {
-      if (!(error instanceof DOMException && error.name === "AbortError")) setStatus("copyManually");
+      if (!isShareCancellation(error)) setStatus("copyManually");
     }
   }
   return (
