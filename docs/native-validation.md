@@ -1,6 +1,6 @@
 # Testing Lumi on iPhone
 
-The screenshot journey uses guest mode and the original [Lumi title cards](catalog-sources.md). Use the [configured release build](ios-release.md#bundling-the-live-account-client) so the profile includes its account controls. Sign-in, sync and friends still need separate checks on physical devices.
+The screenshot journey uses guest mode and the [Lumi title cards and film catalog](catalog-sources.md). Use the [configured release build](ios-release.md#bundling-the-live-account-client) so the profile includes its account controls. Sign-in, sync and friends still need separate checks on physical devices.
 
 The [shared App scheme](../ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme) includes a Swift 6 UI test target for the test action. The archive action builds the app alone. [LumiUITests](../ios/App/LumiUITests/LumiUITests.swift) launches the bundled Capacitor app, uses the accessibility tree of its WKWebView and follows ordinary taps. Each run starts with a fresh installation. The test does not inject movie history or change the production code.
 
@@ -17,6 +17,14 @@ The [signed production export](validation.md) includes the same public account c
 3. Open *Whiplash* from the recommendations and verify that the suggestion names *La La Land* as the connection through their director.
 4. Save *Whiplash*, terminate the app and launch it again. Check the watchlist, both reactions and the order of the rankings.
 5. Export the library and verify that the iOS share sheet presents `lumi-library.json`. Some system previews split the file name and JSON caption across two labels. The test checks both layouts and stops before selecting a recipient or saving a file. The iOS activity extension can present an empty container while starting. The check waits for the container first and gives the file preview up to 45 seconds to appear.
+
+### Interaction checks on December 13
+
+During the December 13 catalog update, a fresh iPhone 17 Pro Max simulator rendered Discover in Spanish but the first tap did not open the rating sheet. The failure attachment still showed the initial three films. The test now waits for the first movie to be hittable, taps inside its cover and checks that the reaction sheet appears. It permits a single extra tap only if the original control is still present and hittable and no sheet is open. The test log identifies that retry. Keep testing the first interaction on physical hardware.
+
+On the smaller iPhone 17 Pro, the Spanish ranking confirmation covered the top edge of the *Whiplash* cover. The recording showed the confirmation where the test tapped. The test now scrolls the recommendation into view when necessary and checks that the tap is clear of the header, confirmation and bottom tabs. It still requires the localized explanation, a successful save and persistence across relaunch.
+
+One English Pro Max recording showed the share sheet open with the correct JSON file, disappear before the assertion, and the app switch tabs while XCTest was still waiting. The run failed. Rerunning the same test plan and binary on a fresh Pro Max simulator passed, including verification of the file preview. Leave the simulator untouched throughout the run.
 
 ## Repeat the captures
 
@@ -36,7 +44,7 @@ XCTest attaches full-screen PNGs of Discover, the comparison and the explanation
 
 ## Capture sizes
 
-On December 13, 2026, a simulator build with the production account configuration and web assets from `f05a989` passed the guest journey in all six combinations of device and language on Xcode 26.6 with iOS 26.5. Each combination produced three screenshots. All 18 final PNGs passed the format and size checks and a visual review. A negative check confirmed that the exporter rejects a Spanish attachment set when asked for French. The signed iPhone export declared iOS 16.4 as its minimum version. Its privacy manifest and web files matched the synchronized project.
+On December 13, 2026, a simulator build with the production account configuration and web assets from `070d3be` passed the guest journey in all six combinations of device and language on Xcode 26.6 with iOS 26.5. None of the six successful runs needed a second tap on the first movie. Each combination produced three screenshots. All 18 final PNGs passed the format and size checks and a visual review. A negative check confirmed that the exporter rejects a Spanish attachment set when asked for French. The signed iPhone export declared iOS 16.4 as its minimum version. Its privacy manifest and web files matched the synchronized project.
 
 | Device | Portrait pixels | App Store display group |
 | --- | --- | --- |

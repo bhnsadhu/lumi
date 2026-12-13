@@ -72,17 +72,40 @@ final class LumiUITests: XCTestCase {
 
         // A cold simulator can expose WKWebView before its first document is interactive.
         capture("01-discover", with: button(rank + "La La Land"), timeout: 45)
-        tap(button(rank + "Dune: Part Two"))
-        tap(web.switches[liked])
+        let firstFilm = button(rank + "Dune: Part Two")
+        let reaction = web.switches[liked]
+        XCTAssertTrue(firstFilm.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        firstFilm.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+        // A first-boot simulator can drop the initial event while WebKit attaches.
+        // Only retry on the unchanged Discover screen, never on a sheet.
+        if !reaction.waitForExistence(timeout: 4), firstFilm.exists, firstFilm.isHittable,
+           !button(close).exists {
+            XCTContext.runActivity(named: "Repeat first tap on unchanged Discover screen") { _ in
+                firstFilm.tap()
+            }
+        }
+        tap(reaction)
         tap(button(rank + "La La Land"))
         tap(web.switches[liked])
         capture("02-compare", with: button(prefer + "Dune: Part Two"))
         tap(button(prefer + "La La Land"))
 
-        // The card's midpoint can sit under the fixed tab bar. Tap its visible upper left.
+        // The confirmation and fixed tabs can cover the first row. Scroll the
+        // recommendation into view before tapping the middle of its cover.
         let suggestion = button(view + "Whiplash")
         XCTAssertTrue(suggestion.exists || suggestion.waitForExistence(timeout: 7))
-        suggestion.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.075)).tap()
+        let viewport = web.firstMatch
+        let target = CGVector(dx: 0.4, dy: 0.35)
+        let safeBottom = viewport.frame.maxY - 200
+        if suggestion.coordinate(withNormalizedOffset: target).screenPoint.y > safeBottom {
+            let start = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.63))
+            let end = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.24))
+            start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.25)
+        }
+        let cover = suggestion.coordinate(withNormalizedOffset: target)
+        XCTAssertGreaterThan(cover.screenPoint.y, viewport.frame.minY + 140)
+        XCTAssertLessThan(cover.screenPoint.y, safeBottom)
+        cover.tap()
         let reason = text("From the director of La La Land, which you liked.",
                           "De quien dirigió La La Land, que te gustó.",
                           "Même réalisation que La La Land, que tu as aimé.")

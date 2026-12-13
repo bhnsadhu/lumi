@@ -4,7 +4,9 @@ Build your rankings
 Start with a movie you’ve seen. Choose “Liked it,” “It was okay,” or “Didn’t like it.” When another movie gets the same reaction, pick your favorite of the two. You can always change the order later.
 
 Find your next movie
-Save recommendations to your watchlist. Filter by genre or the time you have, and discover picks based on the directors and genres you’ve enjoyed. If you can’t find a title, add it yourself.
+Browse thousands of films, including a collection dedicated to Indian cinema. Narrow it down by language, genre or running time. Try searching for Dangal in Hindi by typing दंगल. If you can’t find a title, add it yourself.
+
+Lumi suggests films based on the directors and genres you’ve enjoyed. Save the ones that catch your eye to your watchlist.
 
 Explore recent releases
 Browse premieres and releases from around the world. Open your preferred US streaming services to check availability and prices directly. You can also record where you watched a movie.
