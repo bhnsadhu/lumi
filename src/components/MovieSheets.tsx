@@ -1,6 +1,6 @@
 import { Reason, WatchOptions } from "./Streaming";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bookmark, Check, ChevronRight, ExternalLink, ListOrdered, Plus, Search, X } from "lucide-react";
+import { Bookmark, Check, ChevronRight, ExternalLink, Globe, ListOrdered, Plus, Search, X } from "lucide-react";
 import { useLocale } from "../lib/i18n";
 import { type Library } from "../lib/library";
 import { onlineSearchEnabled, searchMovies } from "../lib/movie-search";
@@ -31,26 +31,24 @@ export function SearchMovies({ library, forRanking, query, onQuery, onPick, onMa
   const { t, language, genreName } = useLocale();
   const input = useRef<HTMLInputElement>(null);
   const [online, setOnline] = useState<SearchState>();
-  const [attempt, retry] = useState(0);
+  const [request, setRequest] = useState<{ term: string; language: string }>();
   const term = query.trim();
   const normalized = normalize(query);
-  const remote = onlineSearchEnabled && term.length >= 2;
+  const canSearch = onlineSearchEnabled && term.length >= 2;
+  const remote = request && request.term === term && request.language === language;
   useEffect(() => {
-    if (!remote) return;
+    if (!request || !remote) return;
     const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      try {
-        const results = await searchMovies(term, language, controller.signal);
-        if (!controller.signal.aborted) setOnline({ query: term, language, results });
-      } catch {
-        if (!controller.signal.aborted) setOnline({ query: term, language, results: [], error: true });
-      }
-    }, 400);
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [term, language, remote, attempt]);
+    void searchMovies(request.term, request.language, controller.signal).then(
+      (results) => {
+        if (!controller.signal.aborted) setOnline({ query: request.term, language: request.language, results });
+      },
+      () => {
+        if (!controller.signal.aborted) setOnline({ query: request.term, language: request.language, results: [], error: true });
+      },
+    );
+    return () => controller.abort();
+  }, [request, remote]);
 
   const result = remote && online?.query === term && online.language === language ? online : undefined;
   // Reuse public records from New releases without a network request or a search history.
@@ -69,27 +67,42 @@ export function SearchMovies({ library, forRanking, query, onQuery, onPick, onMa
     }
   }
   const loading = remote && !result;
+  function change(value: string) {
+    setRequest(undefined);
+    setOnline(undefined);
+    onQuery(value);
+  }
   return (
     <SheetBody title={t(forRanking ? "rankMovie" : "search")}>
-      <div className="search-box">
+      <form className="search-box" onSubmit={(event) => {
+        event.preventDefault();
+        if (!canSearch || loading || (result && !result.error)) return;
+        input.current?.blur();
+        setOnline(undefined);
+        setRequest({ term, language });
+      }}>
         <div className="search-field">
           <Search size={20} />
           <input ref={input} data-focus aria-label={t("search")} placeholder={t("searchPrompt")}
-            value={query} onChange={(event) => onQuery(event.target.value)} autoComplete="off"
+            value={query} onChange={(event) => change(event.target.value)} autoComplete="off"
+            aria-describedby={canSearch && (!remote || result?.error) ? "search-disclosure" : undefined}
             autoCapitalize="none" spellCheck={false} enterKeyHint="search" maxLength={160} />
-          {query && <button className="icon-button" aria-label={t("clearSearch")}
-            onClick={() => { onQuery(""); input.current?.focus(); }}><X size={18} /></button>}
+          {query && <button type="button" className="icon-button" aria-label={t("clearSearch")}
+            onClick={() => { change(""); input.current?.focus(); }}><X size={18} /></button>}
         </div>
-      </div>
+        {canSearch && (!remote || result?.error) && <>
+          <button className="text-button online-search" type="submit" aria-describedby="search-disclosure">
+            <Globe size={17} /> {t(result?.error ? "retry" : "searchOnline")}
+          </button>
+          <small id="search-disclosure">{t("searchNotice")}</small>
+        </>}
+      </form>
       <div className="search-feedback" role="status">
         {loading ? t("searching") : result?.error ? t("searchUnavailable") :
           !term ? t(forRanking ? "rankHint" : "searchHint") :
-            shown.length ? t("searchResults") + " (" + shown.length + ")" : t("noSearchResults", { query: term })}
+            shown.length ? t("searchResults") + " (" + shown.length + ")" :
+              result ? t("noSearchResults", { query: term }) : t("noLocalResults")}
       </div>
-      {result?.error && <button className="text-button" onClick={() => {
-        setOnline(undefined);
-        retry(attempt + 1);
-      }}>{t("retry")}</button>}
       <button className="text-button manual-link" onClick={onManual}>
         <Plus size={17} /> {t("addMovie")}
       </button>
@@ -102,7 +115,7 @@ export function SearchMovies({ library, forRanking, query, onQuery, onPick, onMa
           </MovieRow>
         ))}
       </div>
-      {!shown.length && !loading && <button className="button secondary" onClick={() => onQuery("")}>
+      {!shown.length && !loading && <button className="button secondary" onClick={() => change("")}>
         {t("clearSearch")}
       </button>}
     </SheetBody>

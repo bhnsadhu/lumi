@@ -94,6 +94,8 @@ test("offline search finds current local premieres and skips expired and other-l
   await button(page.getByRole("banner"), "Search movies").tap();
   const search = await checkSheet(page, "Search movies");
   await search.getByRole("textbox").fill("rio in");
+  await checkTarget(button(search, "Search Wikidata"));
+  await button(search, "Search Wikidata").tap();
   await expect(search.getByText(/Online search is unavailable/)).toBeVisible();
   await search.getByRole("textbox").fill("rio");
   await expect(button(search, "View Río in Spring")).toHaveCount(1);

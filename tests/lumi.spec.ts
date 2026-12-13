@@ -213,6 +213,7 @@ test("runtime is inclusive, genre combines with it, and sorting leaves the saved
 test("manual entry survives a search outage and unknown runtime cannot match a time limit", async ({ page }) => {
   const title = "La sala azul";
   const sheet = await search(page, title);
+  await button(sheet, "Search Wikidata").click();
   await expect(sheet.getByText(/Online search is unavailable/)).toBeVisible();
   await button(sheet, "Add a movie manually").click();
   const form = dialog(page, "Add a movie manually");
@@ -254,6 +255,12 @@ test("online lookup retains the selected movie locally across an outage", async 
     }] } } });
   }, { times: 1 });
   const sheet = await search(page, "le jardin");
+  await expect(sheet.getByText(/IP address with Wikidata/)).toBeVisible();
+  await expect(sheet.getByText("No matches on this device.")).toBeVisible();
+  // Wait past the previous automatic search delay. Typing alone stays local.
+  await page.waitForTimeout(550);
+  expect(queries).toHaveLength(0);
+  await sheet.getByRole("textbox").press("Enter");
   await button(sheet, "View " + title).click();
   expect(queries[0].searchParams.get("q")).toBe("le jardin");
   expect(queries[0].searchParams.get("language")).toBe("en");
