@@ -2,13 +2,21 @@
 
 ## Current local checkpoint
 
-The current source passed TypeScript, 76 client unit tests, 24 backend security tests and six client/API/PostgreSQL integration scenarios. The optimized build passed all 28 Chrome and iPhone WebKit guest journeys. Backend identity responses are controlled test fixtures; no live Firebase or Neon deployment is established by these results. A separate 19-case iPhone WebKit account suite passed with an isolated identity fixture, including sign-out failures, account switching, invitation retention and deletion recovery.
+The client passed TypeScript and 104 unit tests. The backend passed 25 tests with controlled identity responses and six client/API/PostgreSQL integration scenarios. An optimized guest build passed 31 Chrome and iPhone WebKit journeys. A separate suite passed 24 iPhone WebKit account cases with simulated identities, including signup delivery failure, sign-out failures, switching accounts, invitation retention and deletion recovery. Intermittent taps during credential-sheet motion prompted a test change that waits for animation completion. All eight additional attempts at the two affected cases passed.
 
 The backend checks use the actual SQL schema and restricted runtime role. They cover account isolation, token claims and current account status, approval-only following, private labels, block/report behavior and recoverable deletion. The integration suite drives the real client queue through HTTP and PostgreSQL to exercise independent edits, explicit conflict recovery, atomic restore, duplicate delivery, refresh races and lost acknowledgements across relaunch.
 
-The built distribution also passed the dependency-notice check for 43 client dependencies, two runtime helpers and one pinned Swift package. Ruby parsed the Fastlane configuration, and both native property lists passed `plutil`. The release gate correctly refused to proceed because all four live account configuration values are absent. This expected failure prevents uploading the guest preview as the required account-enabled release.
+The built distribution passed the dependency-notice check for 43 client dependencies, two runtime helpers and one pinned Swift package. Fastlane exported a signed iPhone-only distribution archive for version 1.0 (1) with minimum iOS 16.4. The exported IPA passed strict recursive signature verification. Debugging is disabled. Its privacy manifest matched the source, and all files in the production web build matched the bundle byte for byte. No upload was made.
 
 Native invitation and lifecycle evidence is recorded separately in [native validation](native-validation.md). Device discovery found one paired physical iOS device with its connection unavailable, so no physical-device pass was performed. [App Store readiness](app-store-readiness.md) distinguishes local checks, outstanding live journeys and owner-supplied review declarations.
+
+## Live services on December 13, 2026
+
+The [two-user check](live-checks.md) used the production Firebase email/password provider and Neon Function. Both verification messages arrived in the inbox. One password reset arrived in spam. Firebase’s client SDK accepted the action codes from the actual emails. The replacement password opened the same account and the old password failed. This checked delivery and redemption through the SDK. The default hosted action pages and a return from Mail to the installed app still need device checks. The sender display name was subsequently set to Lumi and support now lists the sender address. Delivery after the name change remains unmeasured.
+
+The test saved a library under one identity, reopened it under the same identity from the other app origin and checked the second identity remained separate. An unapproved request could not read rankings. After approval the viewer received exactly two public titles and a friend code. The test reported and blocked the publisher. Access ended immediately. Both new accounts were deleted. Their previous tokens and passwords failed. No existing account was used. These were programmatic HTTP clients using the browser and Capacitor origins.
+
+On [Firebase Hosting](https://lumi-ba457.web.app), a fresh iPhone WebKit session opened the sign-in and reset forms, saved a guest film across reload, and received the expected 401 for an unauthenticated library read. Help, privacy, acknowledgements and crawler rules were reachable. See [deployment](deployment.md) for the current domain and [native validation](native-validation.md) for installed-app coverage.
 
 ## Earlier checkpoints
 
@@ -24,7 +32,7 @@ No retention, activation, recommendation-quality or revenue results have been me
 
 The configured Apple developer team also produced a signed device archive and an App Store distribution export after its updated Program License Agreement was accepted by the account holder. Export success is separate from upload, processing, TestFlight distribution and App Review.
 
-## Production checks on December 13, 2026
+## Earlier guest site checks on December 13, 2026
 
 The [verification and publishing run for `ec3a3cf`](https://github.com/bhnsadhu/lumi/actions/runs/49076410149) passed. Checks against the published build used the public custom domain and a fresh WebKit browser session with an iPhone 13 viewport.
 

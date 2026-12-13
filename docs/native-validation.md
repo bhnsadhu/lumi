@@ -4,6 +4,12 @@ The screenshot journey uses guest mode with the original [Lumi title cards](cata
 
 The [shared App scheme](../ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme) includes a Swift 6 UI test target for the test action. The archive action builds the app alone. [LumiUITests](../ios/App/LumiUITests/LumiUITests.swift) launches the bundled Capacitor app, uses the accessibility tree of its WKWebView and follows ordinary taps. Each run starts with a fresh installation. The test does not inject movie history or change the production code.
 
+## Configured client on December 13, 2026
+
+An isolated Xcode 26.6 run passed two checks on an iPhone 17 Pro simulator running iOS 26.5. The guest opened **You**, **Sign in**, the password and recovery controls, **Create account** and **Friends**. A cold invitation launched the sign-in destination, preserved the code and reopened Friends without submitting a request. The first cold simulator run briefly showed a blank web view. Measure startup on physical hardware. No credentials were entered in these simulator checks.
+
+The [signed production export](validation.md) includes the same public account configuration. Browser and API checks complement this test. They do not establish on-device credential persistence, mail handoff or two-device sync.
+
 ## What the test checks
 
 1. Open Discover and find the starter movies in the requested language.
