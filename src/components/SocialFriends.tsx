@@ -11,6 +11,7 @@ import type { Movie } from "../lib/movies";
 import { canShareRankingLink, shareRankingLink } from "../lib/platform";
 import { Sheet, SheetBody, type Actions } from "./Common";
 import { SharedList } from "./SharedList";
+import { forgetInvitation, pendingInvitation, rememberInvitation } from "../lib/invitations";
 import "./SocialFriends.css";
 
 const inviteRoot = "#friends/user/";
@@ -268,6 +269,8 @@ function Directory({ userId, ownCode, profile, actions }: {
           ? { ...options, method: "POST", body: change } : options);
         if (task.signal.aborted) return;
         setFriends(next);
+        if (profile && next.following.includes(profile)) forgetInvitation(profile);
+        if (change && ["request", "accept", "block", "decline"].includes(change.action)) forgetInvitation(change.code);
         if (change) setNotice(change.action === "request" ? copy.pending : copy.changed);
       }
       if (!task.signal.aborted) setPanel(undefined);
@@ -280,7 +283,7 @@ function Directory({ userId, ownCode, profile, actions }: {
         setBusy(false);
       }
     }
-  }, [userId, copy]);
+  }, [userId, copy, profile]);
 
   useEffect(() => {
     void request();
@@ -404,9 +407,13 @@ export function SocialFriends({ hash, actions }: { hash: string; actions: Action
   const { copy, account, language, t } = useCopy();
   const linked = hash.startsWith(inviteRoot);
   const profile = linked ? normalizeCode(hash.slice(inviteRoot.length)) : undefined;
+  useEffect(() => {
+    if (profile && profile !== profileCode && (!ready || !user?.emailVerified)) rememberInvitation(profile);
+  }, [profile, profileCode, ready, user?.emailVerified]);
   if (!enabled && !linked) return null;
   if (linked && (!profile || profile === profileCode || !enabled)) return <section className="social-friends">
     <p role="status">{!profile ? copy.invalid : profile === profileCode ? copy.self : copy.unavailable}</p>
+    {profile && profile !== profileCode && <OpenInstalledApp code={profile} />}
     <a href="#friends" className="text-button"><ArrowLeft size={17} />{copy.back}</a>
   </section>;
   if (!ready) return <p role="status">{account.loading}</p>;
@@ -414,7 +421,8 @@ export function SocialFriends({ hash, actions }: { hash: string; actions: Action
     <h2>{linked ? copy.invited : copy.connect}</h2>
     <p>{linked ? copy.inviteInfo : user ? copy.verify : copy.signedOut}</p>
     {profile && <strong>{formatCode(profile)}</strong>}
-    <a className="button primary" href="#profile">{user ? account.verify : account.signIn}</a>
+    <a className="button primary" href={profile ? "#profile/invite/" + profile : "#profile"}>{user ? account.verify : account.signIn}</a>
+    {profile && <OpenInstalledApp code={profile} />}
   </section>;
   if (!profileCode) return <section className="social-friends">
     {syncStatus === "loading" ? <p role="status">{copy.loading}</p> : <>
@@ -423,6 +431,41 @@ export function SocialFriends({ hash, actions }: { hash: string; actions: Action
     </>}
   </section>;
 
-  return <Directory key={[user.uid, profileCode, language, profile].join(":")} actions={actions}
-    userId={user.uid} ownCode={profileCode} profile={profile} />;
+  return <>
+    {!profile && <InvitationNotice />}
+    {profile && <OpenInstalledApp code={profile} />}
+    <Directory key={[user.uid, profileCode, language, profile].join(":")} actions={actions}
+      userId={user.uid} ownCode={profileCode} profile={profile} />
+  </>;
+}
+
+const inviteLabels = {
+  en: { open: "Open Lumi on iPhone", installed: "Already installed Lumi?", pending: "Your movie invitation", review: "View invitation", dismiss: "Dismiss invitation" },
+  es: { open: "Abrir Lumi en el iPhone", installed: "¿Ya tienes Lumi instalado?", pending: "Tu invitación de cine", review: "Ver invitación", dismiss: "Descartar invitación" },
+  fr: { open: "Ouvrir Lumi sur l’iPhone", installed: "Lumi est déjà installé ?", pending: "Ton invitation cinéma", review: "Voir l’invitation", dismiss: "Ignorer l’invitation" },
+};
+
+function OpenInstalledApp({ code }: { code: string }) {
+  const { language } = useLocale();
+  const copy = inviteLabels[language];
+  if (location.protocol === "capacitor:" || !/iPhone|iPod/.test(navigator.userAgent)) return null;
+  return <p className="native-invite">{copy.installed}{" "}
+    <a className="text-button" href={"com.bhanusadhu.lumi://friends/" + code}>{copy.open}</a>
+  </p>;
+}
+
+export function InvitationNotice() {
+  const { language } = useLocale();
+  const { profileCode } = useAccount();
+  const [code, setCode] = useState(pendingInvitation);
+  const copy = inviteLabels[language];
+  if (!code || code === profileCode) return null;
+  return <section className="friend-invite">
+    <h2>{copy.pending}</h2>
+    <strong>{formatCode(code)}</strong>
+    <div className="friend-buttons">
+      <a className="button secondary" href={inviteRoot + code}>{copy.review}</a>
+      <button className="text-button" onClick={() => { forgetInvitation(code); setCode(null); }}>{copy.dismiss}</button>
+    </div>
+  </section>;
 }

@@ -9,8 +9,32 @@ import { AccountSync, type SyncSnapshot } from "./account-sync";
 import { hydrateLibrary, readLibrary, saveLibrary, type Library } from "./library";
 import { clearRegisteredMovies } from "./movies";
 import { clearMovieSearchCache } from "./movie-search";
+import { startNativeApp } from "./native-app";
+import { forgetInvitation } from "./invitations";
+import { accountMessages } from "./account-messages";
 
 type Viewer = { uid: string; email: string; emailVerified: boolean };
+type Exit = "signOut" | "deleted";
+const exitKey = (uid: string) => "lumi-logout:" + uid;
+
+// Firebase can retain the old identity when its persistence layer fails.
+// Record only the outstanding action so a reload cannot reopen that library.
+function pendingExit(uid: string, change?: Exit | null): Exit | null {
+  const key = exitKey(uid);
+  for (const name of ["localStorage", "sessionStorage"] as const) {
+    try {
+      const storage = window[name];
+      if (change === null) storage.removeItem(key);
+      else if (change) storage.setItem(key, change);
+      else {
+        const value = storage.getItem(key);
+        if (value === "signOut" || value === "deleted") return value;
+      }
+    } catch { /* Try the other store even when one is blocked. */ }
+  }
+  return null;
+}
+
 const guestSnapshot = (): SyncSnapshot => ({
   library: readLibrary(), status: "local", code: null, error: null, pendingCount: 0, saved: true,
 });
@@ -20,22 +44,63 @@ function useAccountController() {
   const [user, setUser] = useState<Viewer | null>(null);
   const [ready, setReady] = useState(!accountsEnabled);
   const [snapshot, setSnapshot] = useState<SyncSnapshot>(guestSnapshot);
+  const [exit, setExit] = useState<{ reason: Exit; busy: boolean } | null>(null);
   const store = useRef<AccountSync | null>(null);
   const identity = useRef<User | null>(null);
   const alive = useRef(true);
 
+  function clearAccount() {
+    const previous = store.current;
+    store.current = null;
+    previous?.close();
+    if (previous) {
+      try { previous.clear(true); }
+      catch {
+        try { localStorage.setItem(previous.key, ""); } catch { /* Access is blocked. */ }
+      }
+    }
+    clearRegisteredMovies();
+    clearMovieSearchCache();
+    forgetInvitation();
+  }
+
+  async function endSession(uid: string, reason: Exit) {
+    const current = identity.current;
+    if (!current || current.uid !== uid) return;
+    pendingExit(uid, reason);
+    clearAccount();
+    setSnapshot(guestSnapshot());
+    setExit({ reason, busy: true });
+    try {
+      const next = await logout(uid);
+      if (identity.current !== current) return;
+      if (next?.uid !== uid) return receiveUser(next);
+    } catch { /* Keep the old session locked until the user retries. */ }
+    if (identity.current === current) setExit({ reason, busy: false });
+  }
+
   function receiveUser(next: User | null) {
     if (!alive.current) return;
+    if (identity.current && identity.current.uid !== next?.uid) {
+      clearAccount();
+      pendingExit(identity.current.uid, null);
+      setExit(null);
+    }
     identity.current = next;
     setUser(next ? { uid: next.uid, email: next.email ?? "", emailVerified: next.emailVerified } : null);
     setReady(true);
-    if (next?.uid === store.current?.uid) return;
+    if (!next) { setSnapshot(guestSnapshot()); return; }
+    if (next.uid === store.current?.uid) return;
     store.current?.close();
     store.current = null;
     clearRegisteredMovies();
     clearMovieSearchCache();
-    if (!next) { setSnapshot(guestSnapshot()); return; }
     const uid = next.uid;
+    const reason = pendingExit(uid);
+    if (reason) {
+      setExit({ reason, busy: false });
+      return;
+    }
     const local = new AccountSync(uid, {
       get: (signal) => accountRequest<ServerAccount>("/v1/me", { signal, userId: uid }),
       send: (body, signal) => accountRequest<ServerAccount>("/v1/sync", { method: "POST", body, signal, userId: uid }),
@@ -49,12 +114,7 @@ function useAccountController() {
       if (alive.current && store.current === local) {
         const snapshot = local.getSnapshot();
         setSnapshot(snapshot);
-        if (snapshot.error === "unauthorized") {
-          local.close();
-          try { local.clear(true); } catch { /* Revocation still ends the visible session. */ }
-          receiveUser(null);
-          void logout();
-        }
+        if (snapshot.error === "unauthorized") void endSession(uid, "signOut");
       }
     });
     setSnapshot(local.getSnapshot());
@@ -77,20 +137,32 @@ function useAccountController() {
       if (document.visibilityState === "visible" && navigator.onLine) void store.current?.sync();
     };
     const otherTab = (event: StorageEvent) => {
+      const uid = store.current?.uid;
+      if (uid && event.key === exitKey(uid) && (event.newValue === "signOut" || event.newValue === "deleted")) {
+        clearAccount();
+        setSnapshot(guestSnapshot());
+        setExit({ reason: event.newValue, busy: false });
+      }
       if (event.key === store.current?.key) store.current.checkOtherTab();
     };
     window.addEventListener("online", refresh);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("storage", otherTab);
-    const interval = setInterval(refresh, 60_000);
+    let stopNative: (() => void) | undefined;
+    startNativeApp(() => {
+      if (navigator.onLine) void store.current?.sync();
+    }).then((stop) => {
+      if (disposed) stop();
+      else stopNative = stop;
+    }).catch(() => undefined);
     return () => {
       alive.current = false;
       disposed = true;
       unsubscribe?.();
       store.current?.close();
       store.current = null;
-      clearInterval(interval);
+      stopNative?.();
       window.removeEventListener("online", refresh);
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
@@ -101,6 +173,7 @@ function useAccountController() {
   function updateLibrary(next: Library): boolean {
     if ((identity.current?.uid ?? null) !== (user?.uid ?? null)) return false;
     if (store.current) return store.current.update(next);
+    if (identity.current) return false;
     const saved = saveLibrary(next);
     setSnapshot({ library: hydrateLibrary(next), status: "local", code: null, error: saved ? null : "storage", pendingCount: 0, saved });
     return saved;
@@ -109,38 +182,22 @@ function useAccountController() {
   function replaceLibrary(next: Library): boolean {
     if ((identity.current?.uid ?? null) !== (user?.uid ?? null)) return false;
     if (store.current) return store.current.update(next, true);
+    if (identity.current) return false;
     if (!saveLibrary(next)) return false;
     setSnapshot({ library: hydrateLibrary(next), status: "local", code: null, error: null, pendingCount: 0, saved: true });
     return true;
   }
 
   async function signOut() {
-    const current = store.current;
-    const uid = identity.current?.uid;
-    current?.close();
-    try { current?.clear(true); }
-    finally {
-      if (identity.current?.uid === uid) {
-        try { await logout(); }
-        finally { if (identity.current?.uid === uid || !identity.current) receiveUser(null); }
-      }
-    }
+    if (user) await endSession(user.uid, exit?.reason ?? "signOut");
   }
 
   async function deleteAccount(password: string) {
-    const current = store.current;
-    const uid = identity.current?.uid;
-    if (!uid) throw new Error("Sign in first");
+    const uid = user?.uid;
+    if (!uid || identity.current?.uid !== uid) throw new Error("Sign in first");
     await reauthenticate(password);
     await accountRequest<void>("/v1/me", { method: "DELETE", userId: uid });
-    current?.close();
-    try { current?.clear(true); }
-    finally {
-      if (identity.current?.uid === uid) {
-        try { await logout(); }
-        finally { if (identity.current?.uid === uid || !identity.current) receiveUser(null); }
-      }
-    }
+    await endSession(uid, "deleted");
   }
 
   const guest = readLibrary(false);
@@ -164,7 +221,7 @@ function useAccountController() {
       await store.current.sync();
     },
     resolveConflict: async (choice: "cloud" | "device") => { await store.current?.resolve(choice); },
-    signOut, deleteAccount,
+    exit, signOut, deleteAccount,
   };
 }
 
@@ -172,6 +229,15 @@ const AccountContext = createContext<ReturnType<typeof useAccountController> | n
 
 export function AccountProvider({ children }: { children: ReactNode }) {
   const account = useAccountController();
+  const { language, t } = useLocale();
+  const labels = accountMessages[language];
+  if (account.exit) return <main className="view profile">
+    <h1>{labels[account.exit.reason]}</h1>
+    {account.exit.busy ? <p role="status">{labels.busy}</p> : <>
+      <p role="alert">{labels.signOutFailed}</p>
+      <button className="button primary" onClick={account.signOut}>{t("retry")}</button>
+    </>}
+  </main>;
   return <AccountContext.Provider value={account}>{children}</AccountContext.Provider>;
 }
 

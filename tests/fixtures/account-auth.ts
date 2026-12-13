@@ -16,8 +16,15 @@ function save(user: Viewer | null) {
 
 export async function observeAccount(receive: (user: Viewer | null) => void) {
   listeners.add(receive);
+  const change = (event: StorageEvent) => {
+    if (event.key === session) save(event.newValue ? JSON.parse(event.newValue) : null);
+  };
+  window.addEventListener("storage", change);
   receive(viewer);
-  return () => { listeners.delete(receive); };
+  return () => {
+    listeners.delete(receive);
+    window.removeEventListener("storage", change);
+  };
 }
 
 export async function login(email: string, password: string, create = false) {
@@ -48,9 +55,14 @@ export async function reauthenticate(password: string) {
 
 export async function identityToken(expected?: string) {
   if (!viewer || (expected && expected !== viewer.uid)) fail("unauthorized");
-  return "fixture-token";
+  if (sessionStorage.getItem("fixture-token-offline")) fail("auth/network-request-failed");
+  return viewer.uid + "-token";
 }
 
-export async function logout() {
-  save(null);
+export async function logout(uid: string) {
+  if (viewer?.uid === uid) {
+    if (sessionStorage.getItem("fixture-reject-logout")) fail("auth/internal-error");
+    save(null);
+  }
+  return viewer;
 }

@@ -56,9 +56,10 @@ export async function reauthenticate(password: string): Promise<void> {
   await user.getIdToken(true);
 }
 
-export async function logout(): Promise<void> {
+export async function logout(uid: string): Promise<User | null> {
   const [auth, sdk] = await Promise.all([authentication(), import("firebase/auth")]);
-  await sdk.signOut(auth);
+  if (auth.currentUser?.uid === uid) await sdk.signOut(auth);
+  return auth.currentUser;
 }
 
 export async function identityToken(expectedUser?: string): Promise<string> {

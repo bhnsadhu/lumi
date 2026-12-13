@@ -82,6 +82,31 @@ async function signIn(page: Page) {
   await expect(page.getByText(m.synced)).toBeVisible();
 }
 
+test("an invitation survives sign-in and opens the installed iPhone app only on request", async ({ page }) => {
+  await openProfile(page);
+  const code = "aabbccddeeff0011";
+  const friends: Friends = { incoming: [], outgoing: [], following: [], followers: [], blocked: [] };
+  await page.route("https://account.example.invalid/v1/friends", async (route) => {
+    if (route.request().method() === "POST") {
+      const action: FriendAction = route.request().postDataJSON();
+      expect(action).toEqual({ action: "request", code });
+      friends.outgoing.push(code);
+    }
+    await route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, json: friends });
+  });
+  await page.goto("/#friends/user/" + code);
+  await expect(page.getByRole("link", { name: "Open Lumi on iPhone" })).toHaveAttribute("href", "com.bhanusadhu.lumi://friends/" + code);
+  await page.getByRole("link", { name: accountMessages.en.signIn, exact: true }).tap();
+  await expect(page).toHaveURL(new RegExp("#profile/invite/" + code + "$"));
+  await signIn(page);
+  await expect(page.getByRole("heading", { name: "Your movie invitation" })).toBeVisible();
+  await page.getByRole("link", { name: "View invitation", exact: true }).tap();
+  await button(page, "Send request").tap();
+  await expect(page.getByText("Request sent", { exact: true }).first()).toBeVisible();
+  await page.goto("/#profile");
+  await expect(page.getByRole("heading", { name: "Your movie invitation" })).toHaveCount(0);
+});
+
 for (const [lang, text] of Object.entries({ en: english, es: spanish, fr: french })) {
   test.describe(lang + " account", () => {
     test.use({ locale: lang });
@@ -179,6 +204,12 @@ for (const code of ["invalid", "too_large", "offline"] as const) {
       await expect(page.getByText(m.unsynced)).toBeVisible();
       await button(page, english.cancel).tap();
       service.failure = undefined;
+      await page.evaluate(() => sessionStorage.setItem("fixture-token-offline", "true"));
+      await page.reload();
+      await expect(page.getByText(m.offline)).toBeVisible();
+      expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).queue, cache))
+        .toContainEqual(expect.objectContaining({ id: "interstellar", kind: "save" }));
+      await page.evaluate(() => sessionStorage.removeItem("fixture-token-offline"));
       await button(page, english.retry).tap();
     } else {
       await expect(page.getByRole("alert")).toHaveText(code === "invalid" ? m.invalid : m.tooLarge);
@@ -213,9 +244,98 @@ test("successful account deletion ends the session even if local removal fails",
   await button(page, m.deleteAction).tap();
   await expect(button(page, m.signIn)).toBeVisible();
   expect(service.deletions).toBe(1);
+  expect(await page.evaluate((key) => localStorage.getItem(key), cache)).toBeFalsy();
   await page.reload();
   await expect(button(page, m.signIn)).toBeVisible();
   await expect(page.getByText("tester@example.invalid")).toHaveCount(0);
+});
+
+for (const action of ["signOut", "deleteAccount"] as const) {
+  test("a rejected provider logout after " + action + " locks the library through reload", async ({ page }) => {
+    const m = accountMessages.en;
+    const service = await openProfile(page);
+    service.account.library.notes.arrival = "Private note from the first account";
+    await signIn(page);
+    const note = page.getByText(service.account.library.notes.arrival);
+    await expect(note).toBeVisible();
+    await page.evaluate(() => sessionStorage.setItem("fixture-reject-logout", "true"));
+    await button(page, m[action]).tap();
+    if (action === "deleteAccount") {
+      await page.getByLabel(m.password, { exact: true }).fill("example");
+      await button(page, m.deleteAction).tap();
+    } else {
+      await button(page, m.signOut).tap();
+    }
+    const failure = page.getByRole("alert");
+    await expect(failure).toHaveText(m.signOutFailed);
+    await expect(note).toHaveCount(0);
+    await expect(button(page, m.signIn)).toHaveCount(0);
+    expect(await page.evaluate((key) => localStorage.getItem(key), cache)).toBeNull();
+    const reads = service.reads;
+    await page.reload();
+    await expect(failure).toHaveText(m.signOutFailed);
+    await expect(note).toHaveCount(0);
+    expect(service.reads).toBe(reads);
+    await page.evaluate(() => sessionStorage.removeItem("fixture-reject-logout"));
+    await button(page, english.retry).tap();
+    await expect(button(page, m.signIn)).toBeVisible();
+    expect(service.deletions).toBe(action === "deleteAccount" ? 1 : 0);
+    await page.reload();
+    await expect(button(page, m.signIn)).toBeVisible();
+    await expect(note).toHaveCount(0);
+  });
+}
+
+test("auth changes clear only the outgoing account and keep independent guest data", async ({ page }) => {
+  const m = accountMessages.en;
+  const service = await openProfile(page);
+  service.account.library.notes.arrival = "First private note";
+  await signIn(page);
+  await expect(page.getByText("First private note")).toBeVisible();
+  const secondCache = "lumi-account-v1:second";
+  let finishDeletion!: () => void;
+  const pending = new Promise<void>((resolve) => { finishDeletion = resolve; });
+  await page.route("https://account.example.invalid/v1/me", async (route) => {
+    if (route.request().method() === "DELETE") {
+      expect(route.request().headers().authorization).toBe("Bearer fixture-token");
+      await pending;
+      return route.fulfill({ status: 204, headers: { "Access-Control-Allow-Origin": "*" } });
+    }
+    expect(route.request().headers().authorization).toBe("Bearer second-token");
+    await route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: { revision: 1, profile: { code: "fedcba9876543210" },
+        library: { ...service.account.library, notes: { arrival: "Second private note" } } },
+    });
+  });
+  await button(page, m.deleteAccount).tap();
+  await page.getByLabel(m.password, { exact: true }).fill("example");
+  const sent = page.waitForRequest(request => request.method() === "DELETE");
+  await button(page, m.deleteAction).tap();
+  await sent;
+  await page.evaluate(() => {
+    localStorage.setItem("lumi-library-v1", JSON.stringify({
+      ranked: [], reactions: {}, notes: { arrival: "Guest note" }, watchlist: [], likes: [], following: [],
+    }));
+    window.dispatchEvent(new StorageEvent("storage", {
+      key: "fixture-session",
+      newValue: JSON.stringify({ uid: "second", email: "second@example.invalid", emailVerified: true }),
+    }));
+  });
+  await expect(page.getByText("Second private note")).toBeVisible();
+  const completed = page.waitForResponse(response => response.request().method() === "DELETE");
+  finishDeletion();
+  await completed;
+  await expect(page.getByText("second@example.invalid")).toBeVisible();
+  await expect(page.getByText("First private note")).toHaveCount(0);
+  expect(await page.evaluate((key) => localStorage.getItem(key), cache)).toBeNull();
+  expect(await page.evaluate((key) => localStorage.getItem(key), secondCache)).toContain("Second private note");
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", {
+    key: "fixture-session", newValue: null,
+  })));
+  await expect(page.getByText("Guest note")).toBeVisible();
+  await expect(page.getByText("Second private note")).toHaveCount(0);
+  expect(await page.evaluate((key) => localStorage.getItem(key), secondCache)).toBeNull();
 });
 
 test("approval unlocks a friend’s ranking, reporting flags abuse and blocking ends access", async ({ page }) => {
