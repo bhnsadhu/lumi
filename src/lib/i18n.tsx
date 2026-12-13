@@ -41,7 +41,7 @@ function useLanguage() {
   }
 
   function genreName(genre: string): string {
-    return genreNames[genre] ? translate(genreNames[genre]) : genre;
+    return Object.hasOwn(genreNames, genre) ? translate(genreNames[genre]) : genre;
   }
 
   return { language, changeLanguage, t: translate, genreName };

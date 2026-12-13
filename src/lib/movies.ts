@@ -9,6 +9,7 @@ export interface Movie {
   description: string;
   backdrop?: string;
   source?: string;
+  releaseDate?: string;
 }
 
 export const movies: Movie[] = [
@@ -269,6 +270,11 @@ const added = new Map<string, Movie>();
 const manualId = /^custom-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 export const wikidataId = /^wd-Q[1-9]\d{0,10}$/;
 
+export function isReleaseDate(date: unknown): date is string {
+  return typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
+}
+
 export function getMovie(id: string | undefined): Movie | undefined {
   if (!id) return undefined;
   return bundled.get(aliases.get(id) || id) ?? added.get(id);
@@ -303,6 +309,7 @@ export function validateMovie(input: unknown): Movie | null {
   return {
     id, title, year, runtime, director: director.trim(), description: description.trim(),
     genres: [...new Set<string>(genres)], poster: "",
+    ...(isReleaseDate(entry.releaseDate) ? { releaseDate: entry.releaseDate } : {}),
     ...(wikidataId.test(id) ? { source: `https://www.wikidata.org/wiki/${id.slice(3)}` } : {}),
   };
 }

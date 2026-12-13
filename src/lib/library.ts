@@ -1,8 +1,10 @@
+import { providers, type ProviderId } from "./streaming";
 import { getMovie, isRemoteMovie, movies, registerMovie, validateMovie, type Movie } from "./movies";
 
 export const reactions = ["liked", "okay", "disliked"] as const;
 export type Reaction = typeof reactions[number];
 
+export type WatchSource = ProviderId | "cinema" | "other";
 export type Library = {
   ranked: string[];
   reactions: Record<string, Reaction>;
@@ -11,6 +13,8 @@ export type Library = {
   likes: string[];
   following: string[];
   movies?: Movie[];
+  services?: ProviderId[];
+  watchedOn?: Record<string, WatchSource>;
 };
 
 export const LIBRARY_STORAGE_KEY = "lumi-library-v1";
@@ -65,6 +69,13 @@ function sanitizeLibrary(value: unknown): Library {
     previous = index;
   }
 
+  const serviceIds = new Set<string>(providers.map(({ id }) => id));
+  const services = uniqueStrings(value.services).filter((id): id is ProviderId => serviceIds.has(id));
+  const watchedOn = Object.fromEntries(
+    Object.entries(isRecord(value.watchedOn) ? value.watchedOn : {})
+      .filter(([id, source]) => rankedIds.has(id) && typeof source === "string" &&
+        (serviceIds.has(source) || source === "cinema" || source === "other")),
+  ) as Record<string, WatchSource>;
   const referenced = new Set([...ranked, ...watchlist, ...Object.keys(notes)]);
   const metadata = [...extra.values()].filter((movie) => referenced.has(movie.id));
   return {
@@ -74,6 +85,8 @@ function sanitizeLibrary(value: unknown): Library {
     notes,
     likes: uniqueStrings(value.likes),
     following: uniqueStrings(value.following),
+    ...(services.length ? { services } : {}),
+    ...(Object.keys(watchedOn).length ? { watchedOn } : {}),
     ...(metadata.length ? { movies: metadata } : {}),
   };
 }
@@ -102,6 +115,14 @@ export function parseBackup(json: string): Library {
     if (!Array.isArray(value[field]) || parsed[field].length !== value[field].length) {
       throw new Error("Invalid " + field);
     }
+  }
+  if (value.services !== undefined &&
+    (!Array.isArray(value.services) || value.services.length !== (parsed.services?.length || 0))) {
+    throw new Error("Invalid services");
+  }
+  if (value.watchedOn !== undefined && (!isRecord(value.watchedOn) ||
+    Object.entries(value.watchedOn).some(([id, source]) => parsed.watchedOn?.[id] !== source))) {
+    throw new Error("Invalid watch history");
   }
   for (const field of ["notes", "reactions"] as const) {
     const input = field === "reactions" && value.reactions === undefined ? {} : value[field];
@@ -192,8 +213,10 @@ export function rankMovie(library: Library, id: string, reaction: Reaction, inde
 export function unrankMovie(library: Library, id: string): Library {
   const reactions = { ...library.reactions };
   delete reactions[id];
+  const watchedOn = { ...library.watchedOn };
+  delete watchedOn[id];
   return {
-    ...library, reactions, ranked: library.ranked.filter((movie) => movie !== id),
+    ...library, reactions, watchedOn, ranked: library.ranked.filter((movie) => movie !== id),
   };
 }
 
@@ -214,21 +237,37 @@ export function compareTaste(own: string[], other: string[]): number | null {
   return Math.round((agreed / pairs) * 100);
 }
 
-/** Uses ranked genres, then reduces repeated genres to leave room for discovery. */
-export function getRecommendations(library: Library): Movie[] {
+/** The strongest specific link to a film the viewer actually liked. */
+export function recommendationReason(library: Library, movie: Movie) {
+  let genreMatch: { movie: Movie; genre: string } | undefined;
+  for (const id of library.ranked) {
+    if (library.reactions[id] !== "liked") continue;
+    const liked = getMovie(id);
+    if (!liked) continue;
+    if (movie.director && liked.director === movie.director) return { movie: liked, genre: "" };
+    const shared = movie.genres.find((genre) => liked.genres.includes(genre));
+    if (shared && !genreMatch) genreMatch = { movie: liked, genre: shared };
+  }
+  return genreMatch;
+}
+
+/** Prioritize liked directors and genres, then reduce repeated genres for variety. */
+export function getRecommendations(library: Library, catalog: Movie[] = movies): Movie[] {
   const rankedIds = new Set(library.ranked);
   const genres = new Map<string, number>();
+  const directors = new Map<string, number>();
   library.ranked.forEach((id, index) => {
-    if (library.reactions[id] && library.reactions[id] !== "liked") return;
+    if (library.reactions[id] !== "liked") return;
     const movie = getMovie(id);
-    if (!movie || movie.genres.length === 0) return;
+    if (!movie) return;
     const weight = 1 + 2 * (1 - index / Math.max(1, library.ranked.length - 1));
+    if (movie.director) directors.set(movie.director, (directors.get(movie.director) || 0) + weight);
     for (const genre of movie.genres) {
       genres.set(genre, (genres.get(genre) ?? 0) + weight / movie.genres.length);
     }
   });
 
-  const remaining = movies.filter((movie) => !rankedIds.has(movie.id));
+  const remaining = catalog.filter((movie) => !rankedIds.has(movie.id));
   const recommendations: Movie[] = [];
   const selectedGenres = new Map<string, number>();
 
@@ -236,7 +275,7 @@ export function getRecommendations(library: Library): Movie[] {
     let bestIndex = 0;
     let bestScore = -Infinity;
     remaining.forEach((movie, index) => {
-      const score = movie.genres.reduce((sum, genre) => {
+      const score = 1.5 * (directors.get(movie.director) || 0) + movie.genres.reduce((sum, genre) => {
         const preference = 1 + (genres.get(genre) ?? 0);
         return sum + preference / (1 + (selectedGenres.get(genre) ?? 0) * 0.5);
       }, 0) / Math.max(1, movie.genres.length);

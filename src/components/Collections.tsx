@@ -1,5 +1,6 @@
+import { RecentReleases } from "./Streaming";
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Clock3, RefreshCw, Share2 } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, ChevronDown, Clock3, RefreshCw, Share2 } from "lucide-react";
 import { useLocale } from "../lib/i18n";
 import { getRecommendations, insertRanking } from "../lib/library";
 import { getMovie, movies, type Movie } from "../lib/movies";
@@ -65,12 +66,13 @@ export function Collections({ actions, view, onShare, onSearch, onRank }: {
 }) {
   const { t, language, genreName } = useLocale();
   const { library } = actions;
+  const [recent, setRecent] = useState(false);
   const [genre, setGenre] = useState("");
   const [duration, setDuration] = useState(0);
   const [sort, setSort] = useState("default");
   const isRanked = view === "rankings";
   const discover = view === "discover";
-  const forYou = library.ranked.some((id) => library.reactions[id] === "liked" && getMovie(id)?.genres.length);
+  const forYou = library.ranked.some((id) => library.reactions[id] === "liked" && (getMovie(id)?.genres.length || getMovie(id)?.director));
   const list = useMemo(() => view === "discover" ? getRecommendations(library)
     : lookup(isRanked ? library.ranked : library.watchlist), [view, isRanked, library]);
   const genres = [...new Set(list.flatMap((movie) => movie.genres))].sort((a, b) =>
@@ -86,6 +88,13 @@ export function Collections({ actions, view, onShare, onSearch, onRank }: {
   if (sort === "newest") filtered.sort((a, b) => b.year - a.year);
   if (sort === "default" && view === "watchlist") filtered.reverse();
 
+  if (discover && recent) {
+    return <>
+      <Starter actions={actions} />
+      <RecentReleases actions={actions} onBack={() => setRecent(false)} />
+    </>;
+  }
+
   function move(movie: Movie, index: number) {
     actions.update({ ...library, ranked: insertRanking(library.ranked, movie.id, index) });
   }
@@ -95,7 +104,12 @@ export function Collections({ actions, view, onShare, onSearch, onRank }: {
         <>
           <Starter actions={actions} />
           <div className="page-heading">
-            <h2>{t(forYou && sort === "default" ? "forYou" : "picks")}</h2>
+            <div className="title-row">
+              <h2>{t(forYou && sort === "default" ? "forYou" : "picks")}</h2>
+              <button className="text-button" onClick={() => setRecent(true)}>
+                {t("recent")} <ArrowRight size={16} />
+              </button>
+            </div>
             {forYou && sort === "default" && <p>{t("forYouReason")}</p>}
           </div>
         </>

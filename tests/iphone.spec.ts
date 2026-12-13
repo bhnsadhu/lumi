@@ -208,3 +208,50 @@ test("WebKit discovery, detail and reaction pass serious and critical accessibil
     "WebKit accessibility issues on " + surface).toEqual([]);
   }
 });
+
+test("help and privacy use the app language and stay readable on a narrow phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const footer = page.locator(".page-footer");
+  await footer.getByRole("link", { name: "Help" }).tap();
+  for (const [code, help, privacy] of [
+    ["es", "Ayuda de Lumi", "Privacidad en Lumi"],
+    ["fr", "Aide Lumi", "Confidentialité dans Lumi"],
+    ["en", "Help with Lumi", "Privacy in Lumi"],
+  ]) {
+    await page.getByRole("combobox").selectOption(code);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(help);
+    await checkWidth(page);
+    const contact = page.locator('a[href^="mailto:"]:visible');
+    await checkTarget(contact);
+    await page.locator('a[href="/privacy.html"]:visible').tap();
+    await expect(page.locator("html")).toHaveAttribute("lang", code);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(privacy);
+    await checkWidth(page);
+    await page.locator('a[href="/support.html"]:visible').tap();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(help);
+  }
+  await page.getByRole("combobox").selectOption("fr");
+  await page.getByRole("link", { name: "← Lumi" }).tap();
+  await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+  await expect(footer.getByRole("link", { name: "Aide" })).toBeVisible();
+});
+
+test("streaming preferences open in a phone sheet and title links are usable", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const movie = await openFilm(page, "Arrival");
+  await button(movie, "Choose services").tap();
+  const picker = await checkSheet(page, "Streaming services");
+  for (const label of await picker.locator(".service-picker label").all()) await checkTarget(label);
+  await picker.getByText("Netflix", { exact: true }).tap();
+  await checkTarget(button(picker, "Save services"));
+  await button(picker, "Save services").tap();
+  await checkSheet(page, "Arrival");
+  const shortcut = movie.getByRole("link", { name: "Check Netflix" });
+  await checkTarget(shortcut);
+  await expect(shortcut).toHaveAttribute("href", /^https:\/\/www\.netflix\.com\/title\/\d+/);
+  await button(movie, "Close dialog").tap();
+  await button(page, "New releases").tap();
+  await expect(page.getByText(/Couldn’t load recent releases/)).toBeVisible();
+  await checkTarget(page.getByRole("link", { name: "New on Netflix" }));
+  await checkWidth(page);
+});

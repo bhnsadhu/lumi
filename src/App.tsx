@@ -12,6 +12,7 @@ import { Collections } from "./components/Collections";
 import { Friends, SampleProfile, ShareRankings, type Sample } from "./components/Friends";
 import { ManualMovie, MovieDetail, SearchMovies } from "./components/MovieSheets";
 import { Profile } from "./components/Profile";
+import { ServicePicker } from "./components/Streaming";
 import { Ranking } from "./components/Ranking";
 
 const tabs = {
@@ -22,7 +23,7 @@ type Screen =
   | { type: "search" | "manual"; forRanking: boolean }
   | { type: "detail" | "ranking"; movie: Movie }
   | { type: "sample"; sample: Sample }
-  | { type: "share" } | { type: "reset" }
+  | { type: "share" } | { type: "reset" } | { type: "services" }
   | { type: "restore"; library: Library };
 
 function Navigation({ active, mobile = false }: { active: View; mobile?: boolean }) {
@@ -132,7 +133,8 @@ function Lumi() {
       } },
     });
   }
-  const actions: Actions = { library, viewMovie, rank, toggleSave, update };
+  const editServices = () => transition(() => push({ type: "services" }));
+  const actions: Actions = { library, viewMovie, rank, toggleSave, update, editServices };
   const openShare = () => push({ type: "share" });
   const openRank = () => search(true);
 
@@ -177,7 +179,80 @@ function Lumi() {
     document.documentElement.lang = language;
   }, [view, language, t]);
 
-  const previous = history.length > 1 ? back : undefined;
+  function replaceLibrary(next: Library, reset: boolean) {
+    toast.dismiss();
+    close();
+    if (!saveLibrary(next)) {
+      toast.error(t("replaceError"));
+      return;
+    }
+    latest.current = hydrateLibrary(next);
+    setLibrary(latest.current);
+    setUnsaved(false);
+    toast(t(reset ? "cleared" : "restored"));
+  }
+
+  function renderSheet() {
+    if (!screen) return null;
+    if (pending) {
+      const proceed = (save: boolean) => {
+        if (save) saveNote();
+        else if (screen.type === "detail") setNote(library.notes[screen.movie.id] || "");
+        setPending(null);
+        pending();
+      };
+      return <SheetBody title={t("saveBeforeLeaving")} onBack={() => setPending(null)}>
+        <div className="detail-actions">
+          <button className="button secondary" onClick={() => proceed(false)}>{t("discard")}</button>
+          <button className="button primary" onClick={() => proceed(true)}>{t("saveNote")}</button>
+        </div>
+      </SheetBody>;
+    }
+
+    const previous = history.length > 1 ? back : undefined;
+    switch (screen.type) {
+      case "services":
+        return <ServicePicker selected={library.services || []} onBack={previous} onSave={(services) => {
+          update({ ...library, services });
+          back();
+        }} />;
+      case "search":
+        return <SearchMovies library={library} forRanking={screen.forRanking} query={query} onQuery={setQuery}
+          onPick={screen.forRanking ? rank : viewMovie} onManual={() => push({ ...screen, type: "manual" })} />;
+      case "manual":
+        return <ManualMovie query={query} onBack={back} onPick={(movie) => {
+          setHistory((existing) => existing.slice(0, -1));
+          if (screen.forRanking) rank(movie);
+          else viewMovie(movie);
+        }} />;
+      case "detail":
+        return <MovieDetail movie={screen.movie} actions={actions} note={note} onBack={previous}
+          onChangeNote={setNote} onSaveNote={saveNote} onRemove={() => transition(() => remove(screen.movie))} />;
+      case "ranking":
+        return <Ranking movie={screen.movie} library={library} onBack={previous}
+          onComplete={(reaction, position) => complete(screen.movie, reaction, position)} />;
+      case "sample":
+        return <SampleProfile sample={screen.sample} actions={actions} />;
+      case "share":
+        return <ShareRankings library={library} />;
+      case "restore":
+      case "reset":
+        return <SheetBody title={t(screen.type === "reset" ? "confirmClear" : "confirmRestore")}>
+          <p>{screen.type === "reset" ? t("clearWarning") : t("restoreSummary", {
+            ranked: screen.library.ranked.length, saved: screen.library.watchlist.length,
+            notes: Object.keys(screen.library.notes).length,
+          })}</p>
+          <div className="detail-actions">
+            <button className="button secondary" onClick={close}>{t("cancel")}</button>
+            <button className="button destructive" onClick={() =>
+              replaceLibrary(screen.type === "reset" ? emptyLibrary() : screen.library, screen.type === "reset")}>
+              {t(screen.type === "reset" ? "startFresh" : "restoreButton")}
+            </button>
+          </div>
+        </SheetBody>;
+    }
+  }
+
   return (
     <>
       <a className="skip-link" href="#main" onClick={(event) => {
@@ -215,53 +290,7 @@ function Lumi() {
       </main>
       <Navigation active={view} mobile />
       <Sheet screen={screen?.type ?? ""} onClose={close}>
-        {pending ? <SheetBody title={t("saveBeforeLeaving")} onBack={() => setPending(null)}>
-          <div className="detail-actions">
-            <button className="button secondary" onClick={() => { setNote(screen?.type === "detail" ? library.notes[screen.movie.id] || "" : ""); setPending(null); pending(); }}>
-              {t("discard")}
-            </button>
-            <button className="button primary" onClick={() => { saveNote(); setPending(null); pending(); }}>{t("saveNote")}</button>
-          </div>
-        </SheetBody> : screen?.type === "search" ?
-          <SearchMovies library={library} forRanking={screen.forRanking} query={query} onQuery={setQuery}
-            onPick={screen.forRanking ? rank : viewMovie} onManual={() => push({ ...screen, type: "manual" })} /> :
-          screen?.type === "manual" ?
-            <ManualMovie query={query} onBack={back} onPick={(movie) => {
-              setHistory((existing) => existing.slice(0, -1));
-              if (screen.forRanking) rank(movie);
-              else viewMovie(movie);
-            }} /> :
-            screen?.type === "detail" ?
-              <MovieDetail movie={screen.movie} actions={actions} note={note} onBack={previous}
-                onChangeNote={setNote} onSaveNote={saveNote} onRemove={() => transition(() => remove(screen.movie))} /> :
-              screen?.type === "ranking" ?
-                <Ranking movie={screen.movie} library={library} onBack={previous}
-                  onComplete={(reaction, position) => complete(screen.movie, reaction, position)} /> :
-                screen?.type === "sample" ? <SampleProfile sample={screen.sample} actions={actions} /> :
-                  screen?.type === "share" ? <ShareRankings library={library} /> :
-                    (screen?.type === "restore" || screen?.type === "reset") &&
-                      <SheetBody title={t(screen.type === "reset" ? "confirmClear" : "confirmRestore")}>
-                        <p>{screen.type === "reset" ? t("clearWarning") : t("restoreSummary", {
-                          ranked: screen.library.ranked.length, saved: screen.library.watchlist.length,
-                          notes: Object.keys(screen.library.notes).length,
-                        })}</p>
-                        <div className="detail-actions">
-                          <button className="button secondary" onClick={close}>{t("cancel")}</button>
-                          <button className="button destructive" onClick={() => {
-                            toast.dismiss();
-                            const next = screen.type === "reset" ? emptyLibrary() : screen.library;
-                            close();
-                            if (!saveLibrary(next)) {
-                              toast.error(t("replaceError"));
-                              return;
-                            }
-                            latest.current = hydrateLibrary(next);
-                            setLibrary(latest.current);
-                            setUnsaved(false);
-                            toast(t(screen.type === "reset" ? "cleared" : "restored"));
-                          }}>{t(screen.type === "reset" ? "startFresh" : "restoreButton")}</button>
-                        </div>
-                      </SheetBody>}
+        {renderSheet()}
       </Sheet>
       <Toaster position="bottom-center" visibleToasts={1} offset={20}
         mobileOffset={{ bottom: "calc(84px + env(safe-area-inset-bottom, 0px))", left: 16, right: 16 }} />

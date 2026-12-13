@@ -10,6 +10,7 @@ export interface Actions {
   viewMovie: (movie: Movie) => void;
   rank: (movie: Movie) => void;
   toggleSave: (movie: Movie) => void;
+  editServices: () => void;
   update: (library: Library) => void;
 }
 
@@ -48,21 +49,23 @@ export function Save({ movie, actions }: { movie: Movie; actions: Actions }) {
   );
 }
 
-export function MovieRow({ movie, onOpen, position, children, subtitle }: {
+export function MovieRow({ movie, onOpen, position, children, subtitle, leading }: {
   movie: Movie;
   onOpen: (movie: Movie) => void;
   position?: number;
   children?: ReactNode;
   subtitle?: string;
+  leading?: ReactNode;
 }) {
   const { t } = useLocale();
   return (
     <div className="movie-row">
       {position && <span className="position">{position}</span>}
+      {leading}
       <button className="search-result"
         aria-label={t("viewTitle", { movie: [movie.title, subtitle ?? meta(movie)].filter(Boolean).join(" ") })}
         onClick={() => onOpen(movie)}>
-        <Poster movie={movie} />
+        {!leading && <Poster movie={movie} />}
         <span className="row-info">
           <strong>{movie.title}</strong>{" "}
           <small>{subtitle ?? meta(movie)}</small>

@@ -122,7 +122,7 @@ test("rank within reactions, move a film, and rerank without duplicates", async 
   await react(page, "Past Lives", "It was okay");
   await react(page, "Interstellar");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByText("Based on the genres of movies you liked.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Picks for you" })).toBeVisible();
   const movie = await openFilm(page, "Arrival");
   await button(movie, "I’ve seen this").click();
   await button(dialog(page, "How was it?"), "Liked it").click();
@@ -428,4 +428,71 @@ test("all tabs and major sheets pass serious and critical accessibility checks",
   await check("reaction");
   await button(page, "Liked it").click();
   await check("comparison");
+});
+
+test("streaming shortcuts follow saved preferences and viewing history remains local", async ({ page }) => {
+  await page.goto("/#profile");
+  const choose = page.getByRole("button", { name: /Streaming services/ });
+  await choose.click();
+  const services = dialog(page, "Streaming services");
+  const netflix = services.getByRole("checkbox", { name: "Netflix", exact: true });
+  await netflix.check();
+  await button(services, "Save services").click();
+  await expect(services).toHaveCount(0);
+  await page.reload();
+  await choose.click();
+  await expect(netflix).toBeChecked();
+  await netflix.uncheck();
+  await button(services, "Close dialog").click();
+  await expect(services).toHaveCount(0);
+  await react(page, "Arrival");
+  const movie = await openFilm(page, "Arrival");
+  const link = movie.getByRole("link", { name: /^(Search|Check|Open) Netflix/ });
+  await expect(link).toBeVisible();
+  const destination = new URL((await link.getAttribute("href"))!);
+  expect(destination.protocol).toBe("https:");
+  expect(destination.hostname).toMatch(/(^|\.)netflix\.com$/);
+  const watched = movie.getByRole("combobox", { name: "Where did you watch?" });
+  await watched.selectOption("cinema");
+  await page.reload();
+  await openFilm(page, "Arrival");
+  await expect(watched).toHaveValue("cinema");
+  await watched.selectOption("netflix");
+  await button(movie, "Close dialog").click();
+  await page.goto("/#rankings");
+  await button(page, "Share rankings").click();
+  const share = dialog(page, "Share rankings");
+  await expect(share).not.toContainText(/Netflix|cinema/i);
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+  await button(share, "Copy link").click();
+  expect(await share.getByLabel("Ranking link").inputValue()).toBe(new URL(page.url()).origin + "/#friends/arrival");
+  await page.reload();
+  await openFilm(page, "Arrival");
+  await expect(watched).toHaveValue("netflix");
+});
+
+test("recent releases recover after retry and saved titles persist without the provider", async ({ page }) => {
+  await button(page, "New releases").click();
+  await expect(page.getByText(/Couldn’t load recent releases/)).toBeVisible();
+  const date = new Date(Date.now() - 86_400_000).toISOString();
+  const title = "The Lighthouse Keeper’s Song";
+  const film = { value: "http://www.wikidata.org/entity/Q100000002" };
+  await page.route("https://query.wikidata.org/sparql**", async (route) => {
+    const query = new URL(route.request().url()).searchParams.get("query") || "";
+    const row = query.includes("wd:Q100000002")
+      ? { film, filmLabel: { value: title }, date: { value: date }, directorLabel: { value: "Lou Gray" } }
+      : { film, first: { value: date } };
+    await route.fulfill({ json: { results: { bindings: [row] } } });
+  }, { times: 2 });
+  await button(page, "Try again").click();
+  await expect(button(page, "View " + title)).toBeVisible();
+  await expect(page.locator(".new-releases time")).toHaveAttribute("datetime", date.slice(0, 10));
+  await expect(page.getByText(/Couldn’t load recent releases/)).toHaveCount(0);
+  await save(page, title);
+  await button(page, "Back to picks").click();
+  await expect(button(page, "View Interstellar")).toBeVisible();
+  await page.goto("/#watchlist");
+  await page.reload();
+  await button(page, "View " + title).click();
+  await expect(dialog(page, title)).toContainText("Lou Gray");
 });

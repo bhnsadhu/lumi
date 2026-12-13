@@ -5,7 +5,7 @@ vi.mock("./movies", () => ({
   getMovie: (id: string) => movies.find((movie) => movie.id === id),
   movies: [
     { id: "parasite", genres: ["Thriller"] },
-    { id: "whiplash", genres: ["Drama"] },
+    { id: "whiplash", director: "Damien Chazelle", genres: ["Drama"] },
     { id: "arrival", genres: ["Science fiction"] },
     { id: "the-grand-budapest-hotel", genres: ["Comedy"] },
     { id: "aftersun", genres: ["Drama"] },
@@ -24,6 +24,8 @@ import {
   compareTaste,
   DEFAULT_LIBRARY,
   getRecommendations,
+  recommendationReason,
+  serializeLibrary,
   insertRanking,
   LIBRARY_STORAGE_KEY,
   compareNext,
@@ -111,6 +113,28 @@ describe("library persistence", () => {
   it("caps imported note length without discarding valid notes", () => {
     saveLibrary(emptyLibrary({ notes: { arrival: "A".repeat(4_001) } }));
     expect(readLibrary().notes.arrival).toHaveLength(4_000);
+  });
+
+  it("preserves viewing details for ranked films, independently of selected providers", () => {
+    const library = emptyLibrary({
+      ranked: ["arrival", "parasite"],
+      services: ["netflix", "disney"],
+      watchedOn: { arrival: "cinema", parasite: "mubi" },
+    });
+    expect(parseBackup(serializeLibrary(library))).toEqual(library);
+    expect(unrankMovie(library, "arrival").watchedOn).toEqual({ parasite: "mubi" });
+    expect(rankMovie(library, "parasite", "liked", 0).watchedOn).toEqual(library.watchedOn);
+  });
+
+  it("rejects unknown services in backups and drops invalid values from local storage", () => {
+    const value = emptyLibrary({ ranked: ["arrival"] });
+    const dataWithUnknown = JSON.stringify({
+      ...value, services: ["other-service", "netflix", "netflix"],
+      watchedOn: { arrival: "unsupported", parasite: "cinema" },
+    });
+    expect(() => parseBackup(dataWithUnknown)).toThrow();
+    data.set(LIBRARY_STORAGE_KEY, dataWithUnknown);
+    expect(readLibrary()).toEqual({ ...value, services: ["netflix"] });
   });
 
   it("handles unavailable storage and failed writes", () => {
@@ -231,8 +255,29 @@ describe("recommendations", () => {
   });
 
   it("uses higher-ranked genres to prioritize recommendations", () => {
-    expect(getRecommendations(emptyLibrary({ ranked: ["parasite", "arrival"] }))[0].id).toBe("alien");
-    expect(getRecommendations(emptyLibrary({ ranked: ["arrival", "parasite"] }))[0].id).toBe("dune-part-two");
+    expect(getRecommendations(emptyLibrary({ ranked: ["parasite", "arrival"], reactions: { parasite: "liked", arrival: "liked" } }))[0].id).toBe("alien");
+    expect(getRecommendations(emptyLibrary({ ranked: ["arrival", "parasite"], reactions: { parasite: "liked", arrival: "liked" } }))[0].id).toBe("dune-part-two");
+  });
+
+  it("explains suggestions by a shared genre or director with a liked movie", () => {
+    const library = emptyLibrary({
+      ranked: ["whiplash", "arrival"], reactions: { whiplash: "liked", arrival: "disliked" },
+    });
+    const film = { ...movies[2], id: "la-la-land", director: "Damien Chazelle", genres: ["Romance"] };
+    expect(getRecommendations(library, [...movies, film])[0]).toEqual(film);
+    expect(recommendationReason(library, film)?.movie.id).toBe("whiplash");
+    expect(recommendationReason(library, movies[4])?.genre).toBe("Drama");
+    expect(recommendationReason(library, movies[8])).toBeUndefined();
+    expect(getRecommendations(library)).not.toContain(movies[1]);
+  });
+
+  it("does not infer positive taste from a neutral or negative reaction", () => {
+    const rated = emptyLibrary({
+      ranked: ["whiplash", "arrival"], reactions: { whiplash: "okay", arrival: "disliked" },
+    });
+    const neutral = emptyLibrary({ ranked: rated.ranked });
+    expect(getRecommendations(rated)).toEqual(getRecommendations(neutral));
+    expect(recommendationReason(rated, movies[4])).toBeUndefined();
   });
 
   it("adds genre variety and remains deterministic with no ranking history", () => {

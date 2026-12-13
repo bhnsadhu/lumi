@@ -17,7 +17,7 @@ function languageCode(locale: string): string {
   return /^[a-z]{2,3}$/.test(base) ? base : "en";
 }
 
-async function request(url: URL, signal: AbortSignal) {
+export async function requestWikidata(url: URL, signal: AbortSignal) {
   signal.throwIfAborted();
   if (Date.now() < retryAt) throw new Error("Movie search is temporarily limited");
   const response = await fetch(url, {
@@ -74,15 +74,24 @@ function toMovie(id: string, rows: Row[]): Movie | null {
 
 // The REST index handles free text. Only validated entity IDs enter the graph
 // query. Separate branches avoid multiplying release dates by genres and credits.
-async function fetchDetails(ids: string[], language: string, signal: AbortSignal): Promise<Movie[]> {
-  const values = ids.filter((id) => wikidataId.test(id)).map((id) => "wd:" + id.slice(3));
+export async function fetchMovieDetails(
+  ids: string[], locale: string, signal: AbortSignal, firstDates?: ReadonlyMap<string, string>,
+): Promise<Movie[]> {
+  const language = languageCode(locale);
+  const requested = ids.filter((id) => wikidataId.test(id)).slice(0, candidateLimit);
+  const values = requested.map((id) => "wd:" + id.slice(3));
   if (!values.length) return [];
   const languages = language === "en" ? "en,mul" : `${language},en,mul`;
+  // Wikidata stores imprecise years and months at the start of the period.
+  // Only a day-precision statement may supply an exact premiere date.
+  const dated = firstDates
+    ? "?film p:P577 ?publication. ?publication a wikibase:BestRank; psv:P577 ?value. ?value wikibase:timeValue ?date; wikibase:timePrecision ?precision. FILTER(?precision = 11)"
+    : "?film wdt:P577 ?date.";
   const query = `SELECT DISTINCT ?film ?type ?filmLabel ?filmDescription ?date ?runtime ?unit ?directorLabel ?genre WHERE {
     VALUES ?film { ${values.join(" ")} }
     ?film wdt:P31 ?type.
     FILTER(?type IN (wd:Q11424,wd:Q20650540,wd:Q24869,wd:Q93204,wd:Q506240,wd:Q24862,wd:Q12912091,wd:Q202866,wd:Q29168811))
-    { ?film wdt:P577 ?date. } UNION
+    { ${dated} } UNION
     { ?film p:P2047 ?s. ?s a wikibase:BestRank; psv:P2047 ?d.
       ?d wikibase:quantityUnit ?unit; wikibase:quantityAmount ?runtime. } UNION
     { ?film wdt:P57 ?director. } UNION
@@ -91,7 +100,7 @@ async function fetchDetails(ids: string[], language: string, signal: AbortSignal
   } LIMIT 800`;
   const endpoint = new URL("https://query.wikidata.org/sparql");
   endpoint.search = new URLSearchParams({ query, format: "json" }).toString();
-  const data = await request(endpoint, signal);
+  const data = await requestWikidata(endpoint, signal);
   const rows: Row[] = data?.results?.bindings;
   if (!Array.isArray(rows)) throw new Error("Invalid movie details");
   const matches = new Map<string, Row[]>();
@@ -100,19 +109,27 @@ async function fetchDetails(ids: string[], language: string, signal: AbortSignal
     if (!matches.has(key)) matches.set(key, []);
     matches.get(key)!.push(row);
   }
-  return ids.map((id) => toMovie(id, matches.get(id) ?? []))
-    .filter((movie): movie is Movie => !!movie);
+  return requested.flatMap((id) => {
+    const rows = matches.get(id) ?? [];
+    const movie = toMovie(id, rows);
+    if (!movie) return [];
+    if (!firstDates) return [movie];
+    const releaseDate = firstDates.get(id);
+    if (!releaseDate || !rows.some((row) => row.date?.value?.slice(0, 10) === releaseDate)) return [];
+    return [{ ...movie, releaseDate }];
+  });
 }
 
-async function cachedRequest(
+export async function cachedMovieRequest(
   key: string, signal: AbortSignal | undefined, load: (signal: AbortSignal) => Promise<Movie[]>,
+  timeoutMs = 10_000,
 ): Promise<Movie[]> {
   signal?.throwIfAborted();
   const existing = cache.get(key);
   if (existing && existing.expires > Date.now()) return existing.movies;
   const controller = new AbortController();
   const cancel = () => controller.abort();
-  const timeout = setTimeout(cancel, 10_000);
+  const timeout = setTimeout(cancel, timeoutMs);
   signal?.addEventListener("abort", cancel, { once: true });
   try {
     const results = await load(controller.signal);
@@ -131,17 +148,17 @@ export async function searchMovies(query: string, locale: string, signal?: Abort
   const term = query.trim().slice(0, 160);
   if (term.length < 2) return [];
   const language = languageCode(locale);
-  return cachedRequest(`search:${language}:${term}`, signal, async (requestSignal) => {
+  return cachedMovieRequest(`search:${language}:${term}`, signal, async (requestSignal) => {
     const endpoint = new URL("https://www.wikidata.org/w/rest.php/wikibase/v1/search/items");
     endpoint.search = new URLSearchParams({ q: term, language, limit: String(candidateLimit) }).toString();
-    const data = await request(endpoint, requestSignal);
+    const data = await requestWikidata(endpoint, requestSignal);
     if (!Array.isArray(data?.results)) throw new Error("Invalid movie search results");
     const ids = new Set<string>();
     for (const entry of data.results.slice(0, candidateLimit)) {
       const id = "wd-" + entry?.id;
       if (wikidataId.test(id)) ids.add(id);
     }
-    return fetchDetails([...ids], language, requestSignal);
+    return fetchMovieDetails([...ids], language, requestSignal);
   });
 }
 
@@ -153,8 +170,8 @@ export async function lookupMovies(ids: string[], locale: string, signal?: Abort
   const missing = requested.filter((id) => !getMovie(id));
   if (missing.length) {
     const language = languageCode(locale);
-    const found = await cachedRequest(`lookup:${language}:${missing.join(",")}`, signal,
-      (requestSignal) => fetchDetails(missing, language, requestSignal));
+    const found = await cachedMovieRequest(`lookup:${language}:${missing.join(",")}`, signal,
+      (requestSignal) => fetchMovieDetails(missing, language, requestSignal));
     signal?.throwIfAborted();
     found.forEach(registerMovie);
   }

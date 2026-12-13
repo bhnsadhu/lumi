@@ -1,3 +1,4 @@
+import { Reason, WatchOptions } from "./Streaming";
 import { useEffect, useRef, useState } from "react";
 import { Bookmark, Check, ChevronRight, ExternalLink, ListOrdered, Plus, Search, X } from "lucide-react";
 import { useLocale } from "../lib/i18n";
@@ -184,7 +185,9 @@ export function MovieDetail({ movie, actions, onBack, onRemove, note, onChangeNo
           {saved ? <Check size={19} /> : <Bookmark size={19} />} {t(saved ? "saved" : "watchLater")}
         </button>}
       </div>
+      <Reason library={library} movie={movie} />
       {description && <p className="synopsis">{description}</p>}
+      <WatchOptions movie={movie} actions={actions} />
       <div className="film-notes">
         <label htmlFor="note">{t("privateNote")}</label>
         <textarea id="note" value={note} onChange={(event) => onChangeNote(event.target.value)}

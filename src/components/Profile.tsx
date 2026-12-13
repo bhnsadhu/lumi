@@ -1,3 +1,4 @@
+import { ProfileServices } from "./Streaming";
 import { exportLibraryFile } from "../lib/platform";
 import { useRef } from "react";
 import { ChevronRight, Download, Upload } from "lucide-react";
@@ -35,6 +36,7 @@ export function Profile({ actions, onReset, onRestore }: {
       <section className="personal">
         <a href="#rankings">{t("rankings")}<span>{library.ranked.length}</span><ChevronRight size={18} /></a>
         <a href="#watchlist">{t("watchlist")}<span>{library.watchlist.length}</span><ChevronRight size={18} /></a>
+        <ProfileServices actions={actions} />
         <label>{t("language")}
           <select value={language} onChange={(event) => changeLanguage(event.target.value as Language)}>
             {Object.entries(languages).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
