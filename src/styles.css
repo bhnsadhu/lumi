@@ -2413,4 +2413,36 @@ button {
   }
 }
 
-.mobile-nav a { color: #636e5a; }
+.mobile-nav a {
+  color: #636e5a;
+}
+
+@media (max-width: 700px) {
+  .film-detail {
+    grid-template-rows: auto auto auto;
+    row-gap: 12px;
+    align-items: start;
+  }
+  .film-detail > div:not(.poster-fallback) {
+    display: contents;
+  }
+  .film-detail > img,
+  .film-detail > .poster-fallback {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+  .detail-genres {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .film-synopsis {
+    grid-column: 2;
+    grid-row: 2;
+    margin: 0;
+  }
+  .detail-actions {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin: 8px 0 0;
+  }
+}

@@ -2,6 +2,10 @@
 
 This is the initial implementation direction for a working movie app. It records design assumptions, not user-confirmed brand requirements.
 
+The direction draw selected `editorial-greeting` with seed `1358710371`. The build carries that choice through a warm paper ground, Instrument Serif headings and wordmark, and recognizable film artwork. Instrument Sans carries controls and metadata so editorial character does not compete with the task.
+
+Two deliberate exceptions support interaction: circular controls on posters are functional save buttons, and the mobile movie shelf clips the next poster to signal horizontal scrolling. Neither is decorative chrome.
+
 ## The experience
 
 Lumi helps someone choose their next film and order the films they already know. The first screen should make discovery usable immediately: recognizable posters, one featured film, a visible search control, and a direct route to personal lists. The signature interaction is choosing between two films to place a newly watched film in a personal ranking.
