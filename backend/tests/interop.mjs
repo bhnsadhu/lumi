@@ -28,6 +28,7 @@ before(async () => {
   await postgres.exec(await readFile(new URL("../schema.sql", import.meta.url), "utf8"));
   await postgres.exec("create role lumi_api");
   await postgres.exec(await readFile(new URL("../grants.sql", import.meta.url), "utf8"));
+  await postgres.exec(await readFile(new URL("../erasure-retention.sql", import.meta.url), "utf8"));
 });
 beforeEach(async () => { await postgres.exec("truncate lumi.accounts,lumi.erasures cascade"); });
 after(async () => {

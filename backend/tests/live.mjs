@@ -116,6 +116,7 @@ async function local() {
   await db.exec(await readFile(new URL("../schema.sql", import.meta.url), "utf8"));
   await db.exec("create role lumi_api");
   await db.exec(await readFile(new URL("../grants.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../erasure-retention.sql", import.meta.url), "utf8"));
   const users = new Map();
   const replacement = randomUUID();
   let verified = false;

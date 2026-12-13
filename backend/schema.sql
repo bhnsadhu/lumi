@@ -1,5 +1,6 @@
 -- Apply once with the migration role on a private branch. Only a server
 -- connection can use this schema. Never expose these tables via the Data API.
+-- Follow with grants.sql and erasure-retention.sql before starting the API.
 begin;
 create schema lumi;
 revoke all on schema lumi from public;

@@ -60,10 +60,14 @@ async function friends(query: Query, owner: string): Promise<Friends> {
 
 export function store(db: Database) {
   return {
-    read(owner: string) {
+    read(owner: string, verificationStarted: number) {
       return db.transaction(async (query) => {
         await query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [owner]);
         await checkErasure(query, owner);
+        // Only this path creates profiles. A request paused after provider
+        // verification must not outlive a concurrent deletion and its receipt.
+        if (Date.now() - verificationStarted >= 60_000) throw new Problem(503, "unavailable");
+        await query("select lumi.prune_erasures()");
         await query("insert into lumi.accounts (owner,code) values($1,$2) on conflict (owner) do nothing",
           [owner, randomBytes(8).toString("hex")]);
         const [current] = await query<State & Member>(
@@ -183,7 +187,8 @@ export function store(db: Database) {
     erase(owner: string, proof: string, expires: number) {
       return db.transaction(async (query) => {
         await query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [owner]);
-        await query("update lumi.erasures set retry_hash=null, retry_until=null where retry_until <= now()");
+        if (Date.now() >= expires * 1000) throw new Problem(401, "reauthenticate");
+        await query("select lumi.prune_erasures()");
         await query(`insert into lumi.erasures(owner,retry_hash,retry_until) values($1,$2,to_timestamp($3))
           on conflict (owner) do update set retry_hash=excluded.retry_hash, retry_until=excluded.retry_until`,
           [owner, proof, expires]);

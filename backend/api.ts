@@ -93,9 +93,10 @@ export function createApi(db: Database, auth: Identity, origins: ReadonlySet<str
       const token = header.slice(7);
       rateLimit(token);
       const deleting = route === "DELETE /v1/me";
+      const verificationStarted = Date.now();
       const { owner, signedInAt, verified, missing } = await auth.verify(token, deleting ? "erase" : undefined);
       if (missing && !deleting) throw new Problem(401, "unauthorized");
-      if (route === "GET /v1/me") return json(await data.read(owner));
+      if (route === "GET /v1/me") return json(await data.read(owner, verificationStarted));
       if (route === "POST /v1/sync") return json(await data.sync(owner, await body(request, syncBody)));
       if (deleting) {
         const expires = signedInAt + 300;

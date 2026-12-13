@@ -32,6 +32,7 @@ before(async () => {
   await sql.exec(await readFile(new URL("../schema.sql", import.meta.url), "utf8"));
   await sql.exec("create role lumi_api");
   await sql.exec(await readFile(new URL("../grants.sql", import.meta.url), "utf8"));
+  await sql.exec(await readFile(new URL("../erasure-retention.sql", import.meta.url), "utf8"));
 });
 beforeEach(async () => {
   api = setup();
@@ -192,12 +193,78 @@ test("receipt pruning cannot make an old replay valid again", async () => {
   assert.equal((await sql.query("select * from lumi.receipts")).rows.length, 64);
 });
 
+test("a successful account open prunes only old confirmations and expired retry proofs", async () => {
+  await erase("a");
+  api = setup({ ...auth, async erase() { throw new Error("provider unavailable"); } });
+  await erase("b", 503);
+  await sql.exec(`
+    update lumi.erasures set started_at=now()-interval '90 days', retry_until=now()-interval '1 minute';
+    insert into lumi.erasures(owner,started_at,confirmed_at,retry_hash,retry_until) values
+      (repeat('d',64),now()-interval '8 hours',now()-interval '7 hours',null,null),
+      (repeat('e',64),now()-interval '8 hours',now()-interval '7 hours',repeat('e',64),now()+interval '1 minute'),
+      (repeat('f',64),now()-interval '8 hours',now()-interval '5 hours',null,null);
+  `);
+  const rows = async () => (await sql.query("select * from lumi.erasures order by owner")).rows;
+  const initial = await rows();
+  // An upgrade can be reapplied without modifying records or opening access.
+  await sql.exec(await readFile(new URL("../erasure-retention.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await rows(), initial);
+  await me("c");
+  const withoutRetry = (entry) => ({ ...entry, retry_hash: null, retry_until: null });
+  assert.deepEqual(await rows(), [
+    withoutRetry(initial[0]), withoutRetry(initial[1]), initial[3], initial[4],
+  ]);
+  assert.deepEqual(await get("b", "me", 503), { error: "erasure_pending" });
+  assert.deepEqual(await sync("b", 0, [note("late")], 503), { error: "erasure_pending" });
+  await sql.exec("update lumi.erasures set retry_until=now()-interval '1 minute' where owner=repeat('e',64)");
+  await erase("c", 503);
+  assert.deepEqual((await rows()).map(({ owner }) => owner[0]), ["a", "b", "c", "f"]);
+});
+
+test("a previously verified read cannot recreate a profile after deletion and cleanup", async (t) => {
+  await me("a");
+  const verified = Promise.withResolvers(), resume = Promise.withResolvers();
+  api = setup({ ...auth, async verify(token, purpose) {
+    const identity = await auth.verify(token);
+    if (token === "a" && !purpose) {
+      verified.resolve();
+      await resume.promise;
+    }
+    return identity;
+  } });
+  const delayed = get("a", "me", 503);
+  await verified.promise;
+  await erase("a");
+  // Substitute an already-aged row as the migration owner. The restricted
+  // runtime cannot move a real confirmation back in time.
+  await sql.exec(`with old as (delete from lumi.erasures returning owner)
+    insert into lumi.erasures(owner,started_at,confirmed_at)
+    select owner,now()-interval '8 hours',now()-interval '7 hours' from old`);
+  await me("b");
+  assert.equal((await sql.query("select * from lumi.erasures")).rows.length, 0);
+  const later = Date.now() + 7 * 60 * 60 * 1000;
+  t.mock.method(Date, "now", () => later);
+  resume.resolve();
+  assert.deepEqual(await delayed, { error: "unavailable" });
+  assert.equal((await sql.query("select * from lumi.accounts where owner=repeat('a',64)")).rows.length, 0);
+});
+
 test("server role cannot suspend users, remove erasure records or change schema", async () => {
   const code = await me("a");
   await assert.rejects(db.transaction((query) => query("update lumi.accounts set suspended=true where code=$1", [code])),
     { code: "42501" });
   await assert.rejects(db.transaction((query) => query("delete from lumi.erasures")), { code: "42501" });
   await assert.rejects(db.transaction((query) => query("alter table lumi.accounts add column secret text")), { code: "42501" });
+  await sql.exec("insert into lumi.erasures(owner,started_at) values (repeat('b',64),now()-interval '1 year')");
+  await db.transaction(async (query) => {
+    await query("update lumi.erasures set confirmed_at=now()-interval '1 year'");
+    await query("select lumi.prune_erasures()");
+    assert.deepEqual(await query("select confirmed_at >= now() as fresh from lumi.erasures"), [{ fresh: true }]);
+  });
+  await sql.exec("create role lumi_other");
+  const [other] = (await sql.query(`select has_function_privilege(
+    'lumi_other','lumi.prune_erasures()','execute') as allowed`)).rows;
+  assert.equal(other.allowed, false);
 });
 
 test("limits authenticated bursts and rejects excess operations before changing state", async () => {
