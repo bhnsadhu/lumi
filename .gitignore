@@ -8,6 +8,10 @@ playwright-report/
 *.tsbuildinfo
 .taste-skill/
 .vercel/
+.firebase/
+firebase-debug*.log
+.neon
+.neon/
 ios/App/App/public/
 ios/App/App/capacitor.config.json
 ios/App/App.xcworkspace/xcuserdata/
