@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronRight, ExternalLink } from
 import { useLocale } from "../lib/i18n";
 import { getRecommendations, recommendationReason, type Library, type WatchSource } from "../lib/library";
 import type { Movie } from "../lib/movies";
-import { recentMovies, recentReleaseFallback } from "../lib/releases";
+import { currentReleases, recentMovies, recentReleaseFallback } from "../lib/releases";
 import { providers, providerLink, type ProviderId } from "../lib/streaming";
 import { MovieRow, Save, SheetBody, type Actions } from "./Common";
 
@@ -108,7 +108,7 @@ export function RecentReleases({ actions, onBack }: { actions: Actions; onBack: 
   const { t, language } = useLocale();
   const heading = useRef<HTMLHeadingElement>(null);
   const [attempt, setAttempt] = useState(0);
-  const [titles, setTitles] = useState<Movie[]>(recentReleaseFallback);
+  const [titles, setTitles] = useState<Movie[]>([]);
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
   useEffect(() => {
@@ -117,15 +117,34 @@ export function RecentReleases({ actions, onBack }: { actions: Actions; onBack: 
   }, []);
   useEffect(() => {
     const controller = new AbortController();
-    setOffline(false);
-    setLoading(true);
-    recentMovies(language, controller.signal)
-      .then((results) => { if (!controller.signal.aborted) setTitles(results); })
-      .catch(() => {
-        if (controller.signal.aborted) return;
-        setOffline(true);
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    let pending = false;
+    async function refresh() {
+      // Focus, visibility and Capacitor resume may arrive together. The request
+      // cache also applies its normal ten-minute lifetime and provider backoff.
+      if (document.visibilityState !== "visible") return;
+      setTitles(currentReleases);
+      if (pending) return;
+      pending = true;
+      setOffline(false);
+      setLoading(true);
+      try {
+        const results = await recentMovies(language, controller.signal);
+        if (!controller.signal.aborted) setTitles(results);
+      } catch {
+        if (!controller.signal.aborted) setOffline(true);
+      } finally {
+        pending = false;
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    setTitles(recentReleaseFallback(language));
+    void refresh();
+    const options = { signal: controller.signal };
+    document.addEventListener("visibilitychange", refresh, options);
+    document.addEventListener("resume", refresh, options);
+    window.addEventListener("focus", refresh, options);
+    window.addEventListener("pageshow", refresh, options);
+    window.addEventListener("online", refresh, options);
     return () => controller.abort();
   }, [language, attempt]);
 

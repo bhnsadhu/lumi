@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getMovie, isReleaseDate, validateMovie } from "./movies";
+import { clearMovieSearchCache } from "./movie-search";
+import { clearRegisteredMovies, getMovie, isReleaseDate, registerMovie, validateMovie } from "./movies";
 import { recentMovies, recentReleaseFallback } from "./releases";
 
 const today = "2026-12-13T03:00:00Z";
@@ -11,10 +12,19 @@ function details(id: string, date: string, title: string) {
   return { film: record.film, date: record.first, filmLabel: { value: title } };
 }
 const response = (bindings: unknown[]) => Response.json({ results: { bindings } });
+const stored = new Map<string, string>();
+const storage = {
+  getItem: (key: string) => stored.get(key) ?? null,
+  setItem: (key: string, value: string) => stored.set(key, value),
+};
 
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date(today));
+  clearMovieSearchCache();
+  clearRegisteredMovies();
+  stored.clear();
+  vi.stubGlobal("localStorage", storage);
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -59,7 +69,8 @@ describe("recent releases", () => {
     const list = await recentMovies("fr-CA");
     expect(list.map((movie) => movie.id)).toEqual(["wd-Q100000001", offline.id]);
     expect(getMovie(offline.id)?.title).toBe("Dune, troisième partie");
-    expect(recentReleaseFallback().find((movie) => movie.id === offline.id)?.title).toBe("Dune, troisième partie");
+    expect(recentReleaseFallback("fr").find((movie) => movie.id === offline.id)?.title).toBe("Dune, troisième partie");
+    expect(recentReleaseFallback("en").find((movie) => movie.id === offline.id)?.title).toBe("Dune: Part Three");
     const query = fetch.mock.calls[0][0].searchParams.get("query");
     expect(query.match(/\^\^xsd:dateTime/g)).toHaveLength(61);
     expect(query).toContain("2026-10-15T00:00:00Z");
@@ -70,6 +81,88 @@ describe("recent releases", () => {
     expect(batch).toContain("FILTER(?precision = 11)");
     expect(await recentMovies("fr-CA")).toEqual(list);
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("stores only public facts by language, independent of saved records and account switches", async () => {
+    const id = "wd-Q100000001", date = "2026-12-10";
+    registerMovie({ id, title: "Private import", description: "notes", director: "secret", year: 2026,
+      poster: "", genres: [], runtime: 0 });
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    for (const [locale, title] of [["en-US", "River"], ["fr", "Fleuve"], ["es-MX", "Río"]]) {
+      fetch.mockResolvedValueOnce(response([row("Q100000001", date)]))
+        .mockResolvedValueOnce(response([{ ...details("Q100000001", date, title),
+          filmDescription: { value: "https://example.org/poster" } }]));
+      await recentMovies(locale);
+      expect(JSON.parse(stored.get("lumi-releases-v1:" + locale.slice(0, 2))!))
+        .toEqual([[id, date, title, "", 0, []]]);
+    }
+    expect(stored.size).toBe(3);
+    clearRegisteredMovies();
+    clearMovieSearchCache();
+    expect(recentReleaseFallback("es")[0].title).toBe("Río");
+    expect(recentReleaseFallback("fr-CA")[0].title).toBe("Fleuve");
+    expect(recentReleaseFallback("en")[0].title).toBe("River");
+    expect(recentReleaseFallback("other")[0].title).toBe("River");
+    expect(getMovie(id)?.title).toBe("Río");
+  });
+
+  it("drops expired or future rows on read, retaining the fresh portion through provider failure", async () => {
+    const english = "lumi-releases-v1:en";
+    const valid = ["wd-Q123", "2026-12-13", "Current", "", 101, ["Comedy"]];
+    stored.set(english, JSON.stringify([valid, ["wd-Q124", "2026-10-15", "Last day", "", 0, []],
+      ["wd-Q125", "2026-12-14", "Future", "", 0, []]]));
+    expect(recentReleaseFallback().map((movie) => movie.title)).toEqual(["Current", "Last day"]);
+    vi.setSystemTime(new Date("2026-12-14T00:00:00Z"));
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Network offline")));
+    await expect(recentMovies("en")).rejects.toThrow("Network offline");
+    expect(recentReleaseFallback()).toHaveLength(1);
+    expect(JSON.parse(stored.get(english)!)).toEqual([valid]);
+    vi.setSystemTime(new Date("2027-02-11T00:00:00Z"));
+    expect(recentReleaseFallback()).toEqual([]);
+    expect(stored.get(english)).toBe("[]");
+  });
+
+  it("honors a successful empty refresh and keeps the ten-minute cache across regional variants", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response([row("Q123", "2026-12-13")]))
+      .mockResolvedValueOnce(response([details("Q123", "2026-12-13", "Premiere")]))
+      .mockResolvedValueOnce(response([]));
+    vi.stubGlobal("fetch", fetch);
+    expect(await recentMovies("en")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(599_999);
+    expect(await recentMovies("en-GB")).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await recentMovies("en-US")).toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(recentReleaseFallback("en")).toEqual([]);
+    expect(stored.get("lumi-releases-v1:en")).toBe("[]");
+  });
+
+  it("rejects corrupted, oversized, duplicated or private cache records", () => {
+    const row = ["wd-Q123", "2026-12-13", "Sample", "Director", 100, ["Drama"]];
+    for (const bad of [
+      "bad json", " ".repeat(32_769), "{}", JSON.stringify(Array(21).fill(row)),
+      JSON.stringify([row, row]), JSON.stringify([[...row, { notes: "private" }]]),
+      JSON.stringify([["custom-c04cac0a-43c0-414d-a31a-dc080cf8bdda", ...row.slice(1)]]),
+      JSON.stringify([[...row.slice(0, 2), "https://bad.example/", ...row.slice(3)]]),
+      JSON.stringify([[...row.slice(0, 5), ["__proto__"]]]),
+    ]) {
+      stored.set("lumi-releases-v1:en", bad);
+      expect(recentReleaseFallback()).toHaveLength(20);
+    }
+    expect(getMovie("wd-Q123")).toBeUndefined();
+  });
+
+  it("uses the live result even when storage is blocked", async () => {
+    const blocked = () => { throw new Error("Storage disabled"); };
+    vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response([row("Q123", "2026-12-13")]))
+      .mockResolvedValueOnce(response([details("Q123", "2026-12-13", "Live")])));
+    expect(recentReleaseFallback()).toHaveLength(20);
+    expect((await recentMovies("en"))[0].title).toBe("Live");
+    expect(stored.size).toBe(0);
   });
 
   it("surfaces network failure, respects cancellation and bounds the entire refresh", async () => {

@@ -27,7 +27,9 @@ The [release feed](../src/lib/releases.ts) asks Wikidata for movies recorded as 
 
 The two requests share a 20-second deadline. The [catalog client](research/catalog.md) caches successful results in memory for ten minutes, keys releases by date and language, respects provider backoff and cancels requests when the viewer leaves. Wikimedia receives the date query, public film IDs and language. Ranking and taste calculations happen on the device.
 
-A December 13, 2026 selection of 20 records loads immediately while the live list refreshes. It uses the same rolling date cutoff. Each item ages out individually. The last entry expires on February 9, 2027 UTC. If the network fails, the viewer can retry and see any still-current entries. Once the selection expires, fresh results require connectivity. Refresh this selection from the same query when shipping an update and recheck provider redirects.
+Opening Recent Releases shows the last successful selection in the current language while the live list refreshes. Returning to this screen or reconnecting can refresh it again, subject to the same cache and retry delays. There is no scheduled job. Each language has space on the device for up to 20 public film records. The cache excludes search terms, viewing history and personal scores. An empty live result replaces an older list. If a request fails, the viewer can retry and see any still-current entries.
+
+On first use, a December 13, 2026 selection of 20 records provides a starting point. Both sources use the same rolling date cutoff. Each film ages out individually. The last bundled entry expires on February 9, 2027 UTC. Once all saved and bundled entries expire, fresh results require connectivity. Refresh the bundled selection from the same query when shipping an update and recheck provider redirects.
 
 ## Why availability remains a provider check
 

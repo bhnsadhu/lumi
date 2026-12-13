@@ -496,3 +496,61 @@ test("recent releases recover after retry and saved titles persist without the p
   await button(page, "View " + title).click();
   await expect(dialog(page, title)).toContainText("Lou Gray");
 });
+
+test("new releases refresh on return, respect backoff and survive an offline reload", async ({ page }) => {
+  const start = Date.parse("2027-02-28T12:00:00Z");
+  const time = (minutes: number) => page.clock.setFixedTime(new Date(start + minutes * 60_000));
+  const resume = () => page.evaluate(() => {
+    document.dispatchEvent(new Event("resume"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  await time(0);
+  const film = { value: "http://www.wikidata.org/entity/Q100000103" };
+  const date = { value: "2027-02-27T00:00:00Z" };
+  let requests = 0;
+  await page.route("https://query.wikidata.org/sparql**", async (route) => {
+    requests++;
+    if (requests === 3) {
+      await route.fulfill({ status: 429, headers: {
+        "Retry-After": "120", "Access-Control-Expose-Headers": "Retry-After",
+      } });
+      return;
+    }
+    if (requests > 5) return route.abort();
+    const query = new URL(route.request().url()).searchParams.get("query") || "";
+    const title = requests === 2 ? "First title" : "Updated title";
+    const data = query.includes("wd:Q100000103")
+      ? { film, date, filmLabel: { value: title } } : { film, first: date };
+    await route.fulfill({ json: { results: { bindings: [data] } } });
+  });
+  await button(page, "New releases").click();
+  await expect(button(page, "View First title")).toBeVisible();
+  await time(9);
+  await resume();
+  await expect(page.locator(".new-releases [role=status]")).toHaveCount(0);
+  expect(requests).toBe(2);
+
+  await time(10);
+  await resume();
+  const offline = page.getByText(/Showing a saved selection/);
+  await expect(offline).toBeVisible();
+  await time(11);
+  await resume();
+  await expect(offline).toBeVisible();
+  expect(requests).toBe(3);
+
+  await time(12);
+  await resume();
+  await expect(button(page, "View Updated title")).toBeVisible();
+  await expect(offline).toHaveCount(0);
+  expect(requests).toBe(5);
+  await page.reload();
+  await button(page, "New releases").click();
+  await expect(offline).toBeVisible();
+  await expect(button(page, "View Updated title")).toBeVisible();
+  await time(90 * 24 * 60);
+  await resume();
+  await expect(page.locator(".new-releases time")).toHaveCount(0);
+  await expect(button(page, "Try again")).toBeVisible();
+});
