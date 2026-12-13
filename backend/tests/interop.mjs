@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { PGlite } from "@electric-sql/pglite";
 import { createApi, allowedOrigins } from "../api.ts";
+import { syncBody, applyChanges, visibleRanking } from "../domain.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const client = await createServer({
@@ -15,8 +16,9 @@ const client = await createServer({
 });
 const { AccountSync } = await client.ssrLoadModule("/src/lib/account-sync.ts");
 const { emptyLibrary, rankMovie, unrankMovie } = await client.ssrLoadModule("/src/lib/library.ts");
-const { registerMovie } = await client.ssrLoadModule("/src/lib/movies.ts");
-const { cleanLibrary } = await client.ssrLoadModule("/src/lib/library-sync.ts");
+const { registerMovie, movies } = await client.ssrLoadModule("/src/lib/movies.ts");
+const { browseFilms } = await client.ssrLoadModule("/src/lib/catalog.ts");
+const { cleanLibrary, libraryChanges } = await client.ssrLoadModule("/src/lib/library-sync.ts");
 const postgres = new PGlite();
 const database = {
   transaction: (run) => postgres.transaction(async (tx) => {
@@ -56,6 +58,23 @@ function connection() {
   };
   return { get: (signal) => request("me", signal), send: (patch, signal) => request("sync", signal, patch) };
 }
+
+test("all catalog movies sync and only ranked titles appear in the top 25 shared with friends", () => {
+  const ids = browseFilms(movies).map(({ id }) => id);
+  // Use independent small libraries to exercise each title in the friends feed.
+  for (let start = 0; start < ids.length; start += 25) {
+    const batch = ids.slice(start, start + 25);
+    let state = { revision: 0, clocks: {}, library: emptyLibrary() };
+    for (const field of ["watchlist", "ranked"]) {
+      const next = { ...emptyLibrary(), [field]: batch };
+      const operations = libraryChanges(state.library, next);
+      const payload = { requestId: crypto.randomUUID(), baseRevision: state.revision, operations };
+      state = applyChanges(state, syncBody.parse(JSON.parse(JSON.stringify(payload))));
+      assert.deepEqual(cleanLibrary(state.library), cleanLibrary(next));
+      assert.deepEqual(visibleRanking(state.library), field === "ranked" ? batch : []);
+    }
+  }
+});
 
 test("client-generated changes preserve reaction order, watch history, private metadata and a full restore", async () => {
   const remote = connection();

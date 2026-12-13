@@ -2,7 +2,7 @@
 
 ## Current local checkpoint
 
-The client passed TypeScript and 133 unit tests. The backend passed 33 tests including six for the operator role and cases with controlled identity responses and six client/API/PostgreSQL integration scenarios. The optimized development and account-enabled builds each passed 32 Chrome and iPhone WebKit journeys. On the configured build the Friends checks covered real sign-in and reset forms and signup accessibility without submitting credentials. The development build exercised local examples. A separate suite passed 27 iPhone WebKit account cases with simulated identities, including signup delivery failure, sign-out failures, switching accounts, invitation retention and deletion recovery. Intermittent taps during credential-sheet motion prompted a test change that waits for animation completion. All eight additional attempts at the two affected cases passed.
+The client passed TypeScript and 133 unit tests. The backend passed 33 tests, including six for the operator role and cases with controlled identity responses. Seven interoperability tests passed. Six use the API and PostgreSQL, and one exercises every catalog entry against the sync rules. The optimized development and account-enabled builds each passed 32 Chrome and iPhone WebKit journeys. On the configured build the Friends checks covered real sign-in and reset forms and signup accessibility without submitting credentials. The development build exercised local examples. A separate suite passed 27 iPhone WebKit account cases with simulated identities, including signup delivery failure, sign-out failures, switching accounts, invitation retention and deletion recovery. Intermittent taps during credential-sheet motion prompted a test change that waits for animation completion. All eight additional attempts at the two affected cases passed.
 
 The backend checks use the actual SQL schema and restricted runtime role. They cover account isolation, token claims and current account status, approval-only following, private labels, block/report behavior and recoverable deletion. The integration suite drives the real client queue through HTTP and PostgreSQL to exercise independent edits, explicit conflict recovery, atomic restore, duplicate delivery, refresh races and lost acknowledgements across relaunch.
 
@@ -13,6 +13,8 @@ Native invitation and lifecycle evidence is recorded separately in [native valid
 ## Catalog checks on December 13, 2026
 
 [Discover](screenshots/mobile.png) showed 6,545 unique films, with 3,343 under [Indian cinema](screenshots/indian-cinema.png). The catalog has 75 language codes and one additional code for no linguistic content. Language tags refer to the film's source metadata. The interface is in English, Spanish or French.
+
+A local [catalog sync test](../backend/tests/interop.mjs) passed all 6,545 titles through the client, JSON encoding, server validation and library update rules in independent batches of 25. Each batch retained the order of saved movies. The list shared with approved followers stayed empty until ranking, then matched the requested ranking exactly. This test uses no live accounts.
 
 On the public site, a fresh iPhone WebKit session counted 1,017 Hindi, 693 Telugu, 541 Tamil, 425 Malayalam, 294 Kannada and 209 Bengali movies in the Indian collection. Multilingual films can count toward multiple languages. Searching for ఆర్ఆర్ఆర్, दंगल, மாஸ்டர், കുമ്പളങ്ങി നൈറ്റ്സ്, ಕೆಜಿಎಫ್ 2 and 기생충 returned the expected movie first. Typing did not require a remote search.
 
