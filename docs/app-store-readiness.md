@@ -1,6 +1,6 @@
 # Lumi’s iPhone release checklist
 
-**Hold App Store submission.** Accounts, sync and approved following are live on [Firebase Hosting](https://lumi-ba457.web.app). The [signed iPhone build and two-account checks](validation.md) passed. Test the signed product on physical devices and resolve operations and store declarations before uploading.
+**Hold App Store submission.** Accounts, sync and approved following are live on [Lumi](https://lumi.bhanusadhu.com). The [signed iPhone build and two-account checks](validation.md) passed. Test the signed product on physical devices and resolve operations and store declarations before uploading.
 
 Checked December 13, 2026 against [Apple’s App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) and the configured iPhone build. Apple decides whether to approve a submission.
 
@@ -9,7 +9,7 @@ Checked December 13, 2026 against [Apple’s App Review Guidelines](https://deve
 - [Six native capture runs](native-validation.md) covered guest mode across two simulators in three languages. All 18 screenshots use original title artwork. The latest account-enabled 1.0 (1) archive supersedes the earlier guest archive. Refresh screenshots from the final build before uploading them.
 - [Local tests](validation.md) and [live recovery and account checks](live-checks.md) cover different layers. Installed-app sign-in, concurrent use and persistence across cold launches still need hands-on testing.
 - Static [Firebase Hosting](deployment.md) runs on Spark. Google Cloud billing is disabled. Check the public URLs and free-tier headroom again before submission.
-- [Configuration and quotas](backend.md) cover Firebase Spark and Neon Free. Keep billing and paid add-ons disabled. Agree on who monitors quotas, response times and reports. Reserve capacity for account deletion and test the behavior of failed requests before opening access.
+- [Configuration and quotas](backend.md) cover Firebase Spark and Neon Free. Keep billing and paid add-ons disabled. Assign quota monitoring alongside the daily [report review](moderation.md). Reserve capacity for account deletion and test failed requests before expanding access.
 
 | Area | Implemented | Still required before launch |
 | --- | --- | --- |

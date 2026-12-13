@@ -16,7 +16,7 @@ The [two-user check](live-checks.md) used the production Firebase email/password
 
 The test saved a library under one identity, reopened it under the same identity from the other app origin and checked the second identity remained separate. An unapproved request could not read rankings. After approval the viewer received exactly two public titles and a friend code. The test reported and blocked the publisher. Access ended immediately. Both new accounts were deleted. Their previous tokens and passwords failed. No existing account was used. These were programmatic HTTP clients using the browser and Capacitor origins.
 
-On [Firebase Hosting](https://lumi-ba457.web.app), a fresh iPhone WebKit session opened the sign-in and reset forms, saved a guest film across reload, and received the expected 401 for an unauthenticated library read. Help, privacy, acknowledgements and crawler rules were reachable. See [deployment](deployment.md) for the current domain and [native validation](native-validation.md) for installed-app coverage.
+Fresh iPhone WebKit sessions on [the production domain](https://lumi.bhanusadhu.com) and [Firebase Hosting](https://lumi-ba457.web.app) opened the sign-in and reset forms, saved a guest film across reload and received the expected 401 for an unauthenticated library read. Help, privacy, acknowledgements and crawler rules were reachable. On the production domain, sign-in, recovery, help and privacy also passed checks in English, Spanish and French at 375 × 667. Both information pages matched the release files byte for byte. See [deployment](deployment.md) and [native validation](native-validation.md) for the hosting and installed-app checks.
 
 ## Earlier checkpoints
 

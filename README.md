@@ -1,164 +1,139 @@
 # Lumi
 
-**A personal movie ranking app for people who decide what to watch together.**
+**Rank movies two at a time, compare favorites with friends and pick what to watch tonight.**
 
-**[Try Lumi → lumi.bhanusadhu.com](https://lumi.bhanusadhu.com/)** · Free guest preview in English, Spanish and French.
+**[Try it → lumi.bhanusadhu.com](https://lumi.bhanusadhu.com)** · Start without an account in English, Spanish or French.
 
-<img src="docs/screenshots/demo.gif" width="390" alt="Rank La La Land above Dune: Part Two, find a recommendation based on its director, and save the next movie." />
+Sign in under **You** to sync your library. Verify your email to follow friends and choose who sees your rankings.
 
-The iPhone app bundles the same interface locally. Accounts, library synchronization and approved friendships are implemented, but their production services are not connected yet. App Store release requires those features and the remaining [launch checks](docs/app-store-readiness.md).
+<p align="center">
+  <img src="docs/screenshots/demo.gif" width="300" alt="On iPhone, a viewer ranks La La Land above Dune Part Two and saves Whiplash from the resulting recommendations.">
+</p>
 
 ## The problem
 
-A favorite-movies list helps remember what mattered. A watchlist helps decide what comes next. Neither is very useful if adding a film takes too long, unfamiliar ratings dictate the order, or sharing exposes private notes.
+If you gave two films four stars, which one would you recommend first? A friend choosing a movie tonight needs that distinction, plus a way to remember the title.
 
-Lumi starts with the viewer's own comparisons. It connects that history to a short explanation for the next suggestion and lets friends exchange public rankings separately from their private libraries.
-
-**Success means returning after another film, keeping a useful personal order and choosing a movie from a friend's recommendation.** These outcomes still need real-user measurement.
+**The goal is to turn a movie you liked into a choice you’ll actually watch.**
 
 ## How it works
 
-1. **Find a film.** Search the starter selection or the public multilingual catalog. Add a manual entry if a title is missing or the service is unavailable.
-2. **Choose a reaction.** Mark a film liked, okay or disliked, then compare it with films in that group. Nothing enters a new library until the viewer chooses it.
-3. **Choose the next watch.** Filter by genre and runtime, follow a recommendation's stated reason, or save a title. Service shortcuts help check where to watch.
-4. **Keep it personal.** Add private notes and optional viewing history. Export a backup and confirm before replacing a library on restore.
-5. **Share deliberately.** A snapshot link includes public film IDs and their order. The account implementation adds invitations and approved follows while keeping notes, watchlists and service preferences private.
+1. **Pick a film you’ve seen.** Tap a cover, search by title or add a missing film yourself.
+2. **Choose a reaction.** Like both *La La Land* and *Dune: Part Two*? Lumi asks which you preferred.
+3. **Save a suggestion.** The demo recommends *Whiplash* because it shares a director with *La La Land*. Find it later by runtime or genre.
+4. **Compare with a friend.** With three films in common, agreeing on two of the three possible pairs gives **67%** agreement. With fewer than two films in common, Lumi skips the percentage.
 
-<img src="docs/screenshots/comparison.png" width="390" alt="An iPhone comparison sheet asks whether La La Land or Dune: Part Two belongs higher in the viewer's ranking." />
+![Lumi on desktop with three films to rank and a row of movies to save below the genre and runtime controls](docs/screenshots/desktop.png)
 
 ## Product decisions
 
 | Decision | Trade-off |
 | --- | --- |
-| Compare films within liked, okay and disliked groups. | A personal position is easier to explain than an invented precise score. A first film can still be number one by default, so its reaction remains visible. |
-| Begin with an empty library and familiar suggestions. | The first visit needs a choice instead of prefilled history. The starter selection can miss someone's taste, so search and manual entry stay within reach. |
-| Use original illustrated title cards. | The app gives up theatrical poster recognition in exchange for artwork it can distribute without a poster API subscription or unresolved image permissions. |
-| Explain recommendations through a liked film's director or genre. | The reason is inspectable, but this simple method cannot infer tone or predict enjoyment. Recommendation quality is unmeasured. |
-| Require approval for each follow direction. | A code alone cannot expose a ranking. Mutual following takes two approvals; private labels help recognize people without publishing their names. |
-| Keep spending at zero and stop at free limits. | Static assets and activity-triggered sync reduce requests. Free services can still become unavailable; paid upgrades and overages are excluded. |
+| Start as a guest | Rank immediately. Moving devices takes a backup or an explicit import into an account. |
+| Group films by reaction | One extra tap keeps favorites out of comparisons with films you disliked. |
+| Recommend by director and genre | Suggestions are easy to explain. Missing credits and short histories limit the matches. |
+| Offer two ways to share | Anyone with a link can keep a snapshot of up to **10** public titles. Following a changing list of up to **25** requires verification and approval. Notes, manual entries and watchlists stay private. |
+| Open the streaming service | Checking a film means leaving Lumi. Only the provider can confirm regional access under your plan. |
 
-The [Beli research](docs/research/beli.md), [Beacons interface study](docs/research/beacons.md) and [decision record](docs/product-decisions.md) separate observed references from Lumi's choices.
+[Product decisions and validation plan](docs/product-decisions.md) · [Catalog and streaming limits](docs/streaming.md)
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-  subgraph Clients
+  subgraph sources["Movie sources"]
     direction LR
-    Web["Web app"] ~~~ Phone["Bundled iPhone app"] ~~~ Local["Private local copy"]
+    bundled["Starter films"] ~~~ remote["Wikidata"] ~~~ manual["Manual entries"]
   end
-  subgraph Catalog
+  subgraph device["Browser or iPhone"]
     direction LR
-    Starter["Starter facts and art"] ~~~ Wiki["Wikidata lookup"] ~~~ Manual["Manual entries"]
+    picks["Comparisons"] --> library["Local library"] --> suggestions["Recommendations"]
+    suggestions -.-> picks
   end
-  subgraph Accounts
+  subgraph cloud["Optional sync"]
     direction LR
-    Auth["Firebase email sign-in"] --> API["Authenticated Lumi API"] --> DB["Neon Postgres"]
+    auth["Firebase Auth"] --> token["Client ID token"] --> api["Neon Function"] <--> db["PostgreSQL"]
   end
-  Clients --> Catalog
-  Clients --> Accounts
+  sources --> device
+  device <-->|Signed-in edits| cloud
 ```
 
-The current web preview runs on static GitHub Pages with accounts disabled. The proposed account deployment uses Firebase Spark and Neon Free; the browser and native bundle authenticate separately. [Backend boundaries](docs/backend.md) and [hosting status](docs/deployment.md) explain the deployment gates.
-
-Guest edits stay on the device. Account edits enter an owner-specific queue, then the API verifies identity and applies a database transaction. Friends receive a projection of public film IDs. Neither the catalog nor a friend's response receives private notes.
+The web and iPhone apps rank films locally and search Wikidata directly. The [API](backend/api.ts) checks identity and approval before returning a friend’s ordered public film IDs.
 
 ## Hard problems
 
-**A catalog outage should not stop a library.** Live searches exposed failures in the graph-query path. The [search client](src/lib/movie-search.ts) now falls back to bounded item requests after a four-second graph deadline, respects cancellation and keeps manual entry available. A live fallback check found and saved *Inception*, then reopened its metadata with the provider blocked. Individual timings and their limits are in [validation](docs/validation.md).
+**Short comparisons.** Each choice halves the remaining range. [Tests](src/lib/library.test.ts) cover all **129** positions among **128** films in at most **8** comparisons each.
 
-**An acknowledgement can disappear after a successful save.** Retrying an ordinary write could duplicate an edit; advancing its base revision could overwrite another installation. The [sync queue](src/lib/account-sync.ts) keeps request IDs, acknowledged revisions and unresolved drafts across relaunch. The [transaction layer](backend/domain.ts) detects overlapping edits. Six integration scenarios cover real client requests through the HTTP handler and restricted PostgreSQL role, including lost responses and concurrent tabs.
+**Slow searches.** [Two failed searches](docs/validation.md) for *Inception* prompted a [fallback](src/lib/movie-search.ts) to individual Wikidata records. In one live check, *The Matrix* hit the **4-second** batch timeout and returned with four provider links in **4.88 seconds** total.
 
-**A ranking must remain coherent through a comparison.** Saving halfway through a comparison could remove a watchlist entry even after cancellation. The [ranking logic](src/lib/library.ts) commits placement and bookmark removal together, excludes the current film during reranking and preserves the original state on cancel. Browser tests exercise correction, cancellation and repeated completion.
-
-**A browser build is not release evidence.** The iPhone shell needs its own lifecycle, safe areas and files. Native invitation tests cover cold launch, warm launch and rejected malformed URLs. XCUITest checks ranking, relaunch and the native backup share sheet. The [release gate](scripts/check-release.mjs) refuses upload without production account configuration and authenticated API boundaries; passing it still does not establish App Review readiness.
+**Lost responses.** The [client](src/lib/account-sync.ts) retries with the original request ID and revision so the [server](backend/store.ts) recognizes duplicates. An [integration test](backend/tests/interop.mjs) sends the same change twice across a relaunch and records **1** revision. Competing edits to the same note require an explicit choice.
 
 ## Results
 
-| Evidence | What it establishes |
+| Check | What passed |
 | --- | --- |
-| **76** client unit checks | Ranking, parsing, catalog recovery, queued synchronization and native-link handling pass locally. |
-| **24** backend checks | Identity validation, restricted SQL permissions, approvals, blocks, private labels and deletion boundaries pass against the real schema with simulated identity responses. |
-| **6** client/API/database integration scenarios | The actual sync client and request handler agree on restore, independent edits, conflicts, replay and response loss. |
-| **28** browser checks | Desktop Chrome and iPhone WebKit cover guest flows, accessibility checks, translated layouts and storage behavior. |
-| **3** interface languages | English, Spanish and French cover the app, account screens and policy navigation. Public movie-title coverage depends on Wikidata. |
-| **43** client dependency notices, **2** runtime helpers and **1** Swift package | A build-based inventory checks the distributed license text and bundled font files. |
+| **104** client tests | Ranking, taste comparisons, catalog recovery, sharing and account state |
+| **31** backend tests | Identity checks, private data boundaries, moderation and deletion |
+| **6** integration scenarios | Real client edits through the API and the restricted PostgreSQL role |
+| **31** guest browser tests | Desktop Chrome and iPhone WebKit journeys, including keyboard focus, touch targets and automated accessibility checks |
+| **24** account WebKit tests | Isolated identity fixtures for signup, conflicts, invitations, account switching and recovery |
 
-The separate **19-case** [account browser suite](tests/account.spec.ts) exercises identity screens, social flows and deletion recovery using a controlled identity fixture. It does **not** establish live Firebase delivery or provider configuration. [Native evidence](docs/native-validation.md) records simulator journeys and their exact scope.
+**Live service check.** [Two disposable accounts](docs/live-checks.md) exercised verification, password reset, sync, approved follows, ranking privacy, reporting, blocking and deletion on Firebase and Neon. The reset email landed in spam.
 
-Automated accessibility checks found no serious or critical violations on tested screens. They do not replace VoiceOver and physical-device checks. There are no measured retention, recommendation-quality or revenue results, and no App Store approval yet.
+**iPhone release.** Apple distribution signing and export passed for **1.0, build 1**. The simulator opened the invitation and sign-in screens. No credentials were entered there. App Store Connect upload and review submission are pending.
+
+Repeat use and the share of recommendations people watch remain unmeasured.
 
 ## How it was built
 
-1. **Establish the movie loop.** Built discovery, watchlists and comparisons, then checked persistence and narrow layouts.
-2. **Revisit the product assumptions.** Studied Beli and Beacons, removed invented personal history and made reaction-based ranking explicit.
-3. **Package for iPhone.** Added bundled Capacitor assets, native backup sharing, signing preparation and repeatable simulator journeys.
-4. **Expand discovery without a paid catalog.** Added public multilingual lookup, manual recovery, service preferences and recent release dates. Live failures led to the alternate search path.
-5. **Build the private account boundary.** Added verified identity, transactional synchronization, approved friendships, reporting and deletion. Adversarial tests exposed revision and account-switch races.
-6. **Prepare distribution evidence.** Replaced demonstration posters with original art, pinned browser compatibility and added license checks and release guards.
+1. **Personal library.** Local rankings and bookmarks came first.
+2. **Phone redesign.** Multilingual search and an empty library replaced the sample experience.
+3. **Discovery.** Service links and a saved selection of recent films broadened the catalog.
+4. **Accounts.** Cross-device editing introduced conflicts, replay protection and recovery after interrupted deletion.
+5. **Distribution.** Original title art replaced demonstration posters. The web and Xcode builds now share one verified account configuration.
 
 ## Tech stack
 
 | Layer | Technology |
 | --- | --- |
-| Interface | React, TypeScript, Vite, Radix Dialog, Lucide, Onest and Inter |
-| iPhone | Capacitor, SwiftUI host, native App, Filesystem and Share plugins; iOS 16.4 minimum |
-| Identity and API | Firebase Authentication client; Node request handler with JOSE verification and Zod validation |
-| Data | Local library and durable account queue; PostgreSQL transactions through a restricted server role |
-| Catalog | Bundled facts, original SVG title art and official Wikidata endpoints |
-| Verification | Vitest, Playwright, axe, PGlite PostgreSQL and XCUITest |
-| Deployment | Current guest preview: GitHub Pages; planned accounts: Spark and Neon Free; no billing or paid overages |
+| Interface | React, TypeScript, Vite, Radix UI |
+| iPhone | Capacitor, Xcode, Fastlane |
+| Hosting and identity | Firebase Hosting and Authentication on Spark |
+| Account service | Node.js, Neon Functions and PostgreSQL on Neon Free |
+| Checks | Vitest, Node test runner, PGlite, Playwright, axe and XCTest |
+
+[Free-plan limits](docs/costs.md) can interrupt online service. The app keeps a local copy and retries pending changes when connectivity returns.
 
 ## Run it locally
 
+Use Node.js 24. Guest mode works without credentials.
+
 ```bash
-# Node 24; install the web and API dependencies.
-npm ci
-npm ci --prefix backend
-
-# Start the guest app.
-npm run dev
-
-# Check types and local behavior.
-npm run check
-npm test
-npm run check --prefix backend
-npm test --prefix backend
-npm run test:interop --prefix backend
-
-# Build, check distributed notices, and exercise browser journeys.
-npm run build
-npm run licenses:check
-npm run test:e2e -- --workers=2
-npm run test:accounts
+npm ci && npm ci --prefix backend          # Install the client and API dependencies
+npm run dev                               # Open the printed address, then stop the server before browser tests
+npm run check && npm test                 # Type-check and run client tests
+npm test --prefix backend                 # Exercise the API without cloud credentials
+npm run test:interop --prefix backend      # Send client changes through the local database
+npx playwright install webkit             # Guest tests also use installed Chrome
+npm run test:e2e && npm run test:accounts  # Run guest journeys and isolated account tests
 ```
 
-[.env.example](.env.example) lists the four public client settings. Leave them blank for guest mode; database credentials and signing keys never belong in `VITE_` settings. The account browser suite supplies its own isolated fixture and needs no cloud credentials.
-
-Pushes to `main` run the [verification workflow](.github/workflows/check.yml) while the repository is public. New hosted artifact uploads are paused until a zero-dollar storage cap is verified; the current preview stays live. See [cost controls](docs/costs.md). Native builds use the user-installed Capacitor CLI and Fastlane; see [iPhone release preparation](docs/ios-release.md). No lane automatically submits a build for review.
+For a configured release, supply the four public settings in [.env.example](.env.example). `npm run build:release` verifies the live API and builds the static site for [Firebase Hosting](firebase.json). On macOS, `npm run ios:release` also copies that build into Xcode. Follow the [iPhone setup](docs/ios-release.md) for the Capacitor CLI and signing.
 
 ## Project structure
 
 ```text
-src/components/         Discovery, ranking, account and friends screens
-src/lib/                Library rules, catalog clients, identity and sync
-backend/                API, PostgreSQL schema, grants and security tests
-tests/                  Desktop, iPhone WebKit and account journeys
-public/                 Static policy pages, icons, crawler rules and licenses
-ios/App/                Native shell and XCUITest capture workflow
-fastlane/               Build lanes, localized listing and iPhone screenshots
-scripts/                Release and dependency-notice checks
-docs/                   Research, decisions, evidence and launch gaps
-PRODUCT.md              Product boundaries and release requirements
+src/components/   Ranking, discovery, accounts and friends
+src/lib/          Library rules, search, translations and sync
+backend/          API, PostgreSQL schema and access controls
+tests/            Browser journeys and isolated account fixtures
+ios/App/          Xcode project and native UI tests
+fastlane/         Signing, screenshots and release tasks
+docs/             Research, service limits and release evidence
 ```
 
-## What's next
+## What’s next
 
-- Connect only free production identity and database services, then verify mail delivery, two real accounts, offline recovery, revocation and full deletion.
-- Move account-enabled web hosting off the guest-preview host before enabling authentication there.
-- Establish moderation ownership, report handling and retention rules; finalize the matching privacy declarations.
-- Test the signed account-enabled build on a physical iPhone, including the minimum supported OS, VoiceOver and files.
-- Review the final listing and screenshots, create the App Store record and progress through TestFlight before App Review.
-- Measure whether people return after a film and use a friend's recommendation before choosing a revenue experiment. The [business plan](docs/business.md) contains hypotheses, not a forecast.
-
-[Product decisions](docs/product-decisions.md) · [Backend](docs/backend.md) · [Native validation](docs/native-validation.md) · [App Store readiness](docs/app-store-readiness.md)
+- Verify the signed build on physical iPhones, including invitation handling, sign-in, sharing and backup transfer. Finish the [App Store checks](docs/app-store-readiness.md).
+- Investigate reset email delivery and test recovery across inbox providers.
+- [Observe ten viewers](docs/business.md) ranking three films and saving a fourth. Then ask five pairs to choose a movie together and follow up on what they watched.
