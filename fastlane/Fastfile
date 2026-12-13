@@ -1,0 +1,88 @@
+require "shellwords"
+
+default_platform(:ios)
+skip_docs
+opt_out_usage
+
+PROJECT_ROOT = File.expand_path("..", __dir__)
+XCODE_PROJECT = File.join(PROJECT_ROOT, "ios/App/App.xcodeproj")
+
+def required_value(name)
+  value = ENV[name]
+  UI.user_error!("Set #{name} before running this lane. See docs/ios-release.md.") if value.to_s.empty?
+  value
+end
+
+platform :ios do
+  desc "Build web assets and synchronize the bundled iPhone app"
+  lane :prepare do
+    Dir.chdir(PROJECT_ROOT) do
+      sh("npm", "run", "check")
+      sh("npm", "test")
+      sh("npm", "run", "ios:sync")
+    end
+  end
+
+  desc "Build for the iPhone simulator without signing or uploading"
+  lane :simulator do
+    prepare
+    sh("xcodebuild", "-project", XCODE_PROJECT, "-scheme", "App",
+       "-configuration", "Debug", "-sdk", "iphonesimulator",
+       "-derivedDataPath", File.join(PROJECT_ROOT, "ios/DerivedData"),
+       "CODE_SIGNING_ALLOWED=NO", "build")
+  end
+
+  private_lane :apple_api do
+    app_store_connect_api_key(
+      key_id: required_value("APP_STORE_CONNECT_KEY_ID"),
+      issuer_id: required_value("APP_STORE_CONNECT_ISSUER_ID"),
+      key_filepath: required_value("APP_STORE_CONNECT_KEY_PATH"),
+      in_house: false
+    )
+  end
+
+  desc "Create a signed archive using the configured Apple team"
+  lane :archive do
+    team = required_value("APPLE_TEAM_ID")
+    UI.user_error!("APPLE_TEAM_ID must be a ten-character Apple team ID") unless team.match?(/\A[A-Z0-9]{10}\z/)
+    prepare
+    build_app(
+      project: XCODE_PROJECT,
+      scheme: "App",
+      clean: true,
+      export_method: "app-store-connect",
+      export_team_id: team,
+      xcargs: "DEVELOPMENT_TEAM=#{team}",
+      output_directory: File.join(PROJECT_ROOT, "ios/build"),
+      output_name: "Lumi.ipa"
+    )
+  end
+
+  desc "Build and upload to TestFlight; do not invite or distribute to testers"
+  lane :beta do
+    api = apple_api
+    archive
+    upload_to_testflight(
+      api_key: api,
+      ipa: File.join(PROJECT_ROOT, "ios/build/Lumi.ipa"),
+      skip_submission: true,
+      skip_waiting_for_build_processing: true,
+      distribute_external: false
+    )
+  end
+
+  desc "Upload a signed build to App Store Connect for release preparation"
+  lane :store_upload do
+    api = apple_api
+    archive
+    upload_to_app_store(
+      api_key: api,
+      ipa: File.join(PROJECT_ROOT, "ios/build/Lumi.ipa"),
+      skip_metadata: true,
+      skip_screenshots: true,
+      submit_for_review: false,
+      automatic_release: false,
+      precheck_include_in_app_purchases: false
+    )
+  end
+end

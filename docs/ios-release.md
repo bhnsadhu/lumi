@@ -1,0 +1,48 @@
+# Shipping Lumi on iPhone
+
+Lumi bundles its production web assets inside a Capacitor iOS application. The app opens locally, without loading the hosted website. The web release and an installed app use separate storage; export and restore moves a library between them.
+
+The Xcode project is `ios/App/App.xcodeproj`, scheme `App`, bundle identifier `com.bhanusadhu.lumi`. iOS 16 is the minimum supported version. The first native release targets iPhone. Keep the bundle identifier stable after registration.
+
+## Local tools
+
+Install shared tools outside the repository:
+
+```sh
+npm install --global --prefix "$HOME/.local" @capacitor/cli@9.2.0
+brew install fastlane
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
+npm ci
+fastlane ios simulator
+```
+
+Fastlane 2.243.0 is the tested version. Homebrew manages its Ruby runtime and makes it available to other projects. No hosted build service is required. `fastlane ios prepare` type-checks, tests, builds and synchronizes assets. `npm run ios:open` opens the project in Xcode.
+
+## Signing and TestFlight
+
+In Xcode, add the existing Apple Developer account and select its development team for the App target. Register the bundle identifier and create the App Store Connect record. Configure an App Store distribution certificate and provisioning profile through Xcode. The lanes use existing signing material; they do not revoke certificates or change another app's signing setup.
+
+Keep the App Store Connect team API key outside the repository, for example in a private directory under `~/.config/lumi/`. Provide these environment variables locally:
+
+```sh
+export APPLE_TEAM_ID='your team ID'
+export APP_STORE_CONNECT_KEY_ID='your key ID'
+export APP_STORE_CONNECT_ISSUER_ID='your issuer ID'
+export APP_STORE_CONNECT_KEY_PATH='/absolute/path/to/private-key.p8'
+fastlane ios beta
+```
+
+The beta lane archives and uploads without inviting testers or distributing externally. App Store Connect processing may continue after upload. Increment the build number in Xcode before each subsequent upload. Never commit a key, certificate, provisioning profile or generated archive.
+
+## Before App Store submission
+
+- Test on a physical iPhone: keyboard, safe areas, VoiceOver, large text, offline restart, file restore and sharing. Simulator and browser checks do not establish hardware behavior.
+- Review the rights to all bundled film artwork. The wider catalog uses CC0 factual metadata and no remote posters; the starter posters need a distribution-rights decision before commercial release.
+- Complete the listing, localized screenshots, age rating, review contact, content-rights answers, export-compliance answers and App Privacy details in App Store Connect. Do not infer declarations from a successful build.
+- Use `https://lumi.bhanusadhu.com/privacy.html` and `/support.html` for the policy and support URLs. The privacy declaration must match the final binary and its external catalog requests.
+- Confirm the app price is free. This setup adds no purchases, subscriptions or paid services.
+- Run `fastlane ios store_upload` to upload a signed build for release preparation. It intentionally does not submit for review or enable automatic release. At the release checkpoint, review the concrete listing and build, then submit the selected build through App Store Connect or add a reviewed submission lane.
+
+Fastlane automates repeatable build and upload work. Apple credentials, content rights, accurate declarations and Apple's review are still release prerequisites. The current setup is not evidence of App Store approval.
+
+References: [Fastlane setup](https://docs.fastlane.tools/getting-started/ios/setup/), [API-key authentication](https://docs.fastlane.tools/app-store-connect-api/), [TestFlight uploads](https://docs.fastlane.tools/actions/upload_to_testflight/), [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/).

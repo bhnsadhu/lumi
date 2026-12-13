@@ -1,0 +1,11 @@
+{
+  "appId": "com.bhanusadhu.lumi",
+  "appName": "Lumi",
+  "webDir": "dist",
+  "backgroundColor": "#ffffff",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#ffffff",
+    "preferredContentMode": "mobile"
+  }
+}

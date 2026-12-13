@@ -8,3 +8,17 @@ playwright-report/
 *.tsbuildinfo
 .taste-skill/
 .vercel/
+ios/App/App/public/
+ios/App/App/capacitor.config.json
+ios/App/App.xcworkspace/xcuserdata/
+ios/App/App.xcodeproj/xcuserdata/
+ios/DerivedData/
+.vercel
+ios/build/
+fastlane/report.xml
+fastlane/Preview.html
+*.ipa
+*.dSYM.zip
+*.p8
+*.p12
+*.mobileprovision
