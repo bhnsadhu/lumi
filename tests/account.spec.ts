@@ -44,6 +44,7 @@ async function openProfile(page: Page, failure?: Failure) {
       for (const op of patch.operations) {
         if (op.kind === "replace") service.account.library = op.library;
         else if (op.kind === "save" && op.saved) service.account.library.watchlist.push(op.id);
+        else if (op.kind === "note" && op.text) service.account.library.notes[op.id] = op.text;
         else throw new Error("Unexpected fixture operation " + op.kind);
       }
       service.account.revision++;
@@ -430,6 +431,84 @@ test("auth changes clear only the outgoing account and keep independent guest da
   await expect(page.getByText("Guest note")).toBeVisible();
   await expect(page.getByText("Second private note")).toHaveCount(0);
   expect(await page.evaluate((key) => localStorage.getItem(key), secondCache)).toBeNull();
+});
+
+test("a refresh updates untouched notes and asks before replacing a draft on save or close", async ({ page }) => {
+  const service = await openProfile(page);
+  service.account.library.notes.arrival = "First note";
+  await signIn(page);
+  const sheet = await openAccountSheet(page, "View Arrival First note");
+  const field = sheet.getByLabel(english.privateNote);
+  const refresh = async (text: string) => {
+    service.account.library.notes.arrival = text;
+    service.account.revision++;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect.poll(() => page.evaluate(key =>
+      JSON.parse(localStorage.getItem(key) || "{}").base?.revision, cache)).toBe(service.account.revision);
+  };
+  await refresh("Updated on another device");
+  await expect(field).toHaveValue("Updated on another device");
+  await expect(button(page, english.saveNote)).toBeDisabled();
+  await field.fill("My draft");
+  await refresh("New synced version");
+  await expect(field).toHaveValue("My draft");
+  await button(page, english.saveNote).tap();
+  await expect(sheet.getByRole("heading", { name: english.noteChanged })).toBeVisible();
+  await expect(sheet.getByLabel(english.syncedNote)).toHaveValue("New synced version");
+  await expect(sheet.getByLabel(english.noteDraft)).toHaveValue("My draft");
+  await button(page, english.keepSynced).tap();
+  await expect(field).toHaveValue("New synced version");
+  expect(service.writes).toBe(0);
+  await field.fill("Keep this draft");
+  await refresh("Different note");
+  await button(page, english.close).tap();
+  await expect(sheet.getByRole("heading", { name: english.noteChanged })).toBeVisible();
+  expect(service.writes).toBe(0);
+  await button(page, english.keepDraft).tap();
+  await expect(sheet).toBeHidden();
+  await expect.poll(() => service.account.library.notes.arrival).toBe("Keep this draft");
+  expect(service.writes).toBe(1);
+});
+
+test("undoing a synced rank removal restores its position, reaction and viewing history only", async ({ page }) => {
+  const service = await openProfile(page);
+  const { library } = service.account;
+  library.ranked = ["arrival", "parasite"];
+  library.reactions = { arrival: "liked", parasite: "okay" };
+  library.watchedOn = { arrival: "cinema" };
+  library.notes.arrival = "First note";
+  const edits: SyncRequest[] = [];
+  await page.route("https://account.example.invalid/v1/sync", async route => {
+    edits.push(route.request().postDataJSON());
+    if (edits.length === 1) {
+      library.ranked = ["parasite"];
+      library.reactions = { parasite: "okay" };
+      library.watchedOn = {};
+      // A separate device edited a note before the removal was acknowledged.
+      library.notes.arrival = "Newer note";
+      service.account.revision = 3;
+    } else {
+      library.ranked = ["arrival", "parasite"];
+      library.reactions.arrival = "liked";
+      library.watchedOn = { arrival: "cinema" };
+      service.account.revision++;
+    }
+    await route.fulfill({ headers: cors, json: service.account });
+  });
+  await signIn(page);
+  await openAccountSheet(page, "View Arrival First note");
+  await button(page, english.removeRanking).tap();
+  await expect(page.getByText("Newer note", { exact: true })).toBeVisible();
+  await button(page, english.undo).tap();
+  await expect.poll(() => edits.length).toBe(2);
+  expect(edits[0].operations).toEqual([{ kind: "unrank", id: "arrival" }]);
+  expect(edits[1].baseRevision).toBe(3);
+  expect(edits[1].operations).toEqual([
+    { kind: "rank", id: "arrival", before: "parasite", reaction: "liked" },
+    { kind: "watchedOn", id: "arrival", source: "cinema" },
+  ]);
+  await expect(page.getByText(accountMessages.en.synced)).toBeVisible();
+  await expect(page.getByText("Newer note", { exact: true })).toBeVisible();
 });
 
 test("approval unlocks a friend’s ranking, reporting flags abuse and blocking ends access", async ({ page }) => {

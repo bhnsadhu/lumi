@@ -221,6 +221,21 @@ export function unrankMovie(library: Library, id: string): Library {
   };
 }
 
+/** Undo just the removal, preserving edits that arrived while the toast was open. */
+export function undoUnrank(current: Library, before: Library, id: string): Library | null {
+  const remaining = before.ranked.filter((key) => key !== id);
+  if (remaining.length === before.ranked.length || current.watchlist.includes(id) ||
+    current.ranked.length !== remaining.length || current.ranked.some((key, index) =>
+      key !== remaining[index] || current.reactions[key] !== before.reactions[key])) return null;
+  const source = before.watchedOn?.[id];
+  const metadata = before.movies?.find((movie) => movie.id === id);
+  return {
+    ...current, ranked: before.ranked, reactions: before.reactions,
+    ...(source && { watchedOn: { ...current.watchedOn, [id]: source } }),
+    ...(metadata && !current.movies?.some((movie) => movie.id === id) && { movies: [...current.movies ?? [], metadata] }),
+  };
+}
+
 /** Percentage of shared movie pairs whose relative order agrees in both lists. */
 export function compareTaste(own: string[], other: string[]): number | null {
   const otherPositions = new Map([...new Set(other)].map((id, index) => [id, index]));

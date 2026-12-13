@@ -34,6 +34,7 @@ import {
   parseBackup,
   rankingRange,
   rankMovie,
+  undoUnrank,
   unrankMovie,
   readLibrary,
   saveLibrary,
@@ -152,6 +153,24 @@ describe("library persistence", () => {
 });
 
 describe("ranking", () => {
+  it("undoes a removal after sync without replacing other history, notes or saved titles", () => {
+    const before = emptyLibrary({
+      ranked: ["arrival", "parasite"], reactions: { arrival: "liked", parasite: "okay" },
+      watchedOn: { arrival: "cinema" },
+    });
+    const current = structuredClone(unrankMovie(before, "arrival"));
+    current.notes.arrival = "Newer note";
+    current.watchlist.push("whiplash");
+    current.watchedOn!.parasite = "mubi";
+    expect(undoUnrank(current, before, "arrival")).toEqual({
+      ...before, watchedOn: { arrival: "cinema", parasite: "mubi" },
+      notes: { arrival: "Newer note" }, watchlist: ["whiplash"],
+    });
+    expect(undoUnrank({ ...current, watchlist: ["arrival"] }, before, "arrival")).toBeNull();
+    expect(undoUnrank({ ...current, reactions: { parasite: "liked" } }, before, "arrival")).toBeNull();
+    expect(undoUnrank(before, before, "arrival")).toBeNull();
+  });
+
   it("inserts a movie at its final index without mutating the original", () => {
     const ranked = ["a", "b", "c"];
     expect(insertRanking(ranked, "d", 1)).toEqual(["a", "d", "b", "c"]);

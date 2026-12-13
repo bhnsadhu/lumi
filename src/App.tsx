@@ -3,7 +3,7 @@ import { Bookmark, CircleUserRound, Compass, ListOrdered, Plus, Search, Users } 
 import { Toaster, toast } from "sonner";
 import { LocaleProvider, useLocale } from "./lib/i18n";
 import {
-  emptyLibrary, rankMovie, unrankMovie,
+  emptyLibrary, rankMovie, undoUnrank, unrankMovie,
   type Library, type Reaction,
 } from "./lib/library";
 import { type Movie } from "./lib/movies";
@@ -53,11 +53,19 @@ function Lumi() {
   const [history, setHistory] = useState<Screen[]>([]);
   const screen = history.at(-1);
   const [query, setQuery] = useState("");
-  const [note, setNote] = useState("");
+  // Untouched fields follow sync. Only an actual edit needs a private draft.
+  const [draft, setDraft] = useState<{ base: string; text: string } | null>(null);
+  const savedNote = screen?.type === "detail" ? library.notes[screen.movie.id] ?? "" : "";
+  const note = draft?.text ?? savedNote;
+  const dirty = screen?.type === "detail" && note !== savedNote;
+  const noteConflict = dirty && draft?.base !== savedNote;
+  useEffect(() => {
+    if (draft?.text === savedNote) setDraft(null);
+  }, [draft, savedNote]);
   const unsaved = !account.saved;
   const latest = useRef(library);
   latest.current = library;
-  const [pending, setPending] = useState<(() => void) | null>(null);
+  const [pending, setPending] = useState<(() => void) | "saveNote" | null>(null);
 
   function push(next: Screen) {
     toast.dismiss();
@@ -73,16 +81,13 @@ function Lumi() {
     account.updateLibrary(next);
   }
   function saveNote() {
-    if (screen?.type !== "detail") return;
+    if (!dirty || screen?.type !== "detail") return;
     const notes = { ...library.notes };
     if (note.trim()) notes[screen.movie.id] = note;
-    else {
-      delete notes[screen.movie.id];
-      setNote("");
-    }
+    else delete notes[screen.movie.id];
+    setDraft(null);
     update({ ...library, notes });
   }
-  const dirty = screen?.type === "detail" && note !== (library.notes[screen.movie.id] || "");
   function transition(next: () => void) {
     if (dirty) setPending(() => next);
     else next();
@@ -95,7 +100,7 @@ function Lumi() {
     transition(() => setHistory((previous) => previous.slice(0, -1)));
   }
   function viewMovie(movie: Movie) {
-    setNote(library.notes[movie.id] ?? "");
+    setDraft(null);
     push({ type: "detail", movie });
   }
   function rank(movie: Movie) {
@@ -114,7 +119,9 @@ function Lumi() {
     setHistory([]);
     toast(t("removedRanking", { movie: movie.title }), {
       action: { label: t("undo"), onClick: () => {
-        if (latest.current === next) update(before);
+        const restored = undoUnrank(latest.current, before, movie.id);
+        if (restored) update(restored);
+        else toast.error(t("rankingChanged"));
       } },
     });
   }
@@ -196,14 +203,20 @@ function Lumi() {
     if (pending) {
       const proceed = (save: boolean) => {
         if (save) saveNote();
-        else if (screen.type === "detail") setNote(library.notes[screen.movie.id] || "");
+        else setDraft(null);
         setPending(null);
-        pending();
+        if (typeof pending === "function") pending();
       };
-      return <SheetBody title={t("saveBeforeLeaving")} onBack={() => setPending(null)}>
+      return <SheetBody title={t(noteConflict ? "noteChanged" : "saveBeforeLeaving")} onBack={() => setPending(null)}>
+        {noteConflict && <div className="film-notes">
+          <label>{t("syncedNote")}<textarea readOnly rows={3} value={savedNote} placeholder={t("emptyNote")} /></label>
+          <label>{t("noteDraft")}<textarea readOnly rows={3} value={note.trim() ? note : ""} placeholder={t("emptyNote")} /></label>
+        </div>}
         <div className="detail-actions">
-          <button className="button secondary" onClick={() => proceed(false)}>{t("discard")}</button>
-          <button className="button primary" onClick={() => proceed(true)}>{t("saveNote")}</button>
+          <button className="button secondary" onClick={() => proceed(false)}>{t(noteConflict ? "keepSynced" : "discard")}</button>
+          <button className="button primary" onClick={() => proceed(true)}>
+            {t(noteConflict ? (note.trim() ? "keepDraft" : "removeNote") : "saveNote")}
+          </button>
         </div>
       </SheetBody>;
     }
@@ -226,7 +239,9 @@ function Lumi() {
         }} />;
       case "detail":
         return <MovieDetail movie={screen.movie} actions={actions} note={note} onBack={previous}
-          onChangeNote={setNote} onSaveNote={saveNote} onRemove={() => transition(() => remove(screen.movie))} />;
+          onChangeNote={(text) => setDraft(text === savedNote ? null : { text, base: draft?.base ?? savedNote })}
+          onSaveNote={() => noteConflict ? setPending("saveNote") : saveNote()}
+          onRemove={() => transition(() => remove(screen.movie))} />;
       case "ranking":
         return <Ranking movie={screen.movie} library={library} onBack={previous}
           onComplete={(reaction, position) => complete(screen.movie, reaction, position)} />;
