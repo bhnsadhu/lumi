@@ -16,9 +16,9 @@ After watching a film, remember how it compares with films you know. Before movi
 
 ## Primary workflows
 
-1. Find a film through the starter selection, multilingual public search or manual entry.
+1. Find a film in the bundled catalog, by searching Wikidata or through manual entry. Browse Indian cinema and filter movies by their original languages.
 2. Bookmark it for later, or choose liked, okay or disliked and place it through comparisons.
-3. Filter a watchlist by genre and runtime; rank a watched film to remove its bookmark.
+3. Filter a watchlist by film language, genre and runtime; rank a watched film to remove its bookmark.
 4. Create an optional email/password account, verify the email and synchronize a private library across installations. Resolve conflicting edits explicitly.
 5. Invite a friend, approve a follow and compare the order of public films both viewers ranked. Keep notes, watchlists and service selections private.
 6. Share a snapshot of up to ten public movie titles, or export a private backup and confirm before restoring it.
@@ -29,7 +29,7 @@ After watching a film, remember how it compares with films you know. Before movi
 - A ranked film occurs once and is absent from the watchlist. Cancelled comparisons leave both collections intact.
 - Position is personal; Lumi does not fabricate critic scores or precise preference ratings.
 - Notes and reactions remain private. Shared links contain only public film identifiers and their order.
-- Guest libraries stay in browser or app storage. Account libraries keep a local copy and synchronize with the configured private service. Account and social code is implemented, but production services are not configured yet. The public preview remains in guest mode.
+- Guest libraries stay in browser or app storage. Account libraries keep a local copy and synchronize with the configured private service. Guests can rank and save films without signing in.
 - The interface supports English, Spanish and French. Wikidata search may return additional title languages, with coverage varying by film.
 - Public search is free and unauthenticated. It must be bounded, cancellable and recoverable through manual entry.
 - Unknown facts remain unknown. Zero runtime must never be shown as a factual duration.
