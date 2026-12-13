@@ -21,10 +21,15 @@ final class LumiUITests: XCTestCase {
     func testRankSaveAndRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        let requested = ProcessInfo.processInfo.environment["LUMI_CAPTURE_LOCALE"]
+        let language = (requested ?? Locale.preferredLanguages.first ?? "en").prefix(2)
+        if let requested {
+            app.launchArguments += ["-AppleLanguages", "(\(language))", "-AppleLocale",
+                                    requested.replacingOccurrences(of: "-", with: "_")]
+        }
         app.launch()
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 15))
         let web = app.webViews
-        let language = Locale.preferredLanguages.first?.prefix(2)
         func text(_ en: String, _ es: String, _ fr: String) -> String {
             switch language {
             case "es": es
@@ -52,7 +57,7 @@ final class LumiUITests: XCTestCase {
             }
             XCTAssertTrue(isPainted(screenshot), "Blank screenshot for \(name)")
             let attachment = XCTAttachment(data: screenshot.pngRepresentation, uniformTypeIdentifier: "public.png")
-            attachment.name = "Lumi-" + name
+            attachment.name = "Lumi-" + (requested.map { $0 + "-" } ?? "") + name
             attachment.lifetime = .keepAlways
             add(attachment)
         }
@@ -66,7 +71,7 @@ final class LumiUITests: XCTestCase {
         let close = text("Close dialog", "Cerrar ventana", "Fermer la fenêtre")
 
         // A cold simulator can expose WKWebView before its first document is interactive.
-        capture("01-discover", with: button(rank + "La La Land"), timeout: 30)
+        capture("01-discover", with: button(rank + "La La Land"), timeout: 45)
         tap(button(rank + "Dune: Part Two"))
         tap(web.switches[liked])
         tap(button(rank + "La La Land"))
@@ -97,13 +102,25 @@ final class LumiUITests: XCTestCase {
         XCTAssertTrue(second.exists)
         XCTAssertLessThan(first.frame.minY, second.frame.minY)
         tap(web.links[text("You", "Tú", "Moi")])
-        tap(button(text("Export library", "Exportar biblioteca", "Exporter la bibliothèque")))
+        let export = button(text("Export library", "Exportar biblioteca", "Exporter la bibliothèque"))
+        XCTAssertTrue(export.waitForExistence(timeout: 7))
+        // WebKit reports controls behind the fixed tabs as visible. The account
+        // panel makes this page taller, so bring the full button above the tabs.
+        let tabBarTop = web.links[text("You", "Tú", "Moi")].frame.minY - 44
+        if export.frame.maxY > tabBarTop {
+            web.firstMatch.swipeUp(velocity: .slow)
+        }
+        XCTAssertLessThanOrEqual(export.frame.maxY, tabBarTop)
+        tap(export)
 
         // iOS can put the extension in the title or in a separate file-type caption.
         let shareSheet = app.otherElements["ShareSheet.RemoteContainerView"]
+        XCTAssertTrue(shareSheet.waitForExistence(timeout: 20))
+        // The remote activity extension can start long after its container appears
+        // on the first launch of a disposable simulator.
         let labels = shareSheet.descendants(matching: .any)
         let file = labels.matching(NSPredicate(format: "label IN %@", ["lumi-library.json", "lumi-library"])).firstMatch
-        XCTAssertTrue(file.waitForExistence(timeout: 10))
+        XCTAssertTrue(file.waitForExistence(timeout: 45))
         if file.label == "lumi-library" {
             let type = labels.matching(NSPredicate(format: "label BEGINSWITH %@", "JSON")).firstMatch
             XCTAssertTrue(type.waitForExistence(timeout: 5))

@@ -11,7 +11,7 @@ const destination = join(root, locale);
 mkdirSync(destination, { recursive: true });
 
 for (const name of captures) {
-  const matches = attachments.filter(item => item.suggestedHumanReadableName.startsWith("Lumi-" + name));
+  const matches = attachments.filter(item => item.suggestedHumanReadableName.startsWith("Lumi-" + locale + "-" + name));
   assert.equal(matches.length, 1, "Missing or duplicate screenshot " + name);
   const file = join(source, matches[0].exportedFileName);
   const png = readFileSync(file);
