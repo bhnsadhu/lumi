@@ -2,7 +2,7 @@
 
 Checked December 13, 2026. The spending limit is **$0**. Keep guest mode, export and restore usable if any service goes away. Stop an affected rollout if a provider requires payment, a card, an upgrade or a trial with automatic conversion. Pricing can change. Recheck the linked terms before enabling any service, changing plans or releasing a commercial version.
 
-The public site currently runs in guest mode. The following account services are proposed. This review covers provider documentation. Live quotas, delivery and account settings still require verification.
+The [account-enabled build](https://lumi-ba457.web.app) uses Firebase Spark and an independent Neon Free organization. The Firebase console showed $0/month and Google Cloud Billing returned disabled. The Neon CLI confirmed Free. [Live checks](validation.md) covered two accounts. Free capacity at launch volume remains unmeasured.
 
 ## Identity and static hosting
 
@@ -10,7 +10,7 @@ Use a dedicated [Firebase Spark project](https://firebase.google.com/docs/projec
 
 - **Email and password.** [Authentication limits](https://firebase.google.com/docs/auth/limits) list 100 account creations per IP per hour, 1,000 verification emails per day and 150 password reset emails per day. Abuse controls can restrict requests sooner. Keep phone verification, email-link login and the Identity Platform upgrade disabled. Its separate daily user limits apply to upgraded Authentication.
 - **Static Firebase Hosting.** The [pricing table](https://firebase.google.com/pricing) includes custom domains and SSL, 10 GB storage and 360 MB/day transfer on Spark. The [Hosting quota guide](https://firebase.google.com/docs/hosting/usage-quotas-pricing) describes 10 GB/month transfer across the project. Both cache hits and misses count. After a short grace period at the monthly limit, sites can go offline until next month. Full storage prevents new deployments. Plan below both published transfer figures. The documentation gives no guarantee of an exact daily cutoff.
-- **Commercial use.** The [Firebase terms](https://firebase.google.com/terms) expressly contemplate business use and identify separate terms for Hosting and Authentication. Use the static Hosting product. Keep web password entry off [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits). See the [deployment plan](deployment.md) before enabling accounts.
+- **Commercial use.** The [Firebase terms](https://firebase.google.com/terms) expressly contemplate business use and identify separate terms for Hosting and Authentication. Use the static Hosting product. Keep web password entry off [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits). See the [deployment procedure](deployment.md).
 
 ## Database and account API
 
@@ -31,6 +31,6 @@ Check the provider dashboards before expanding signups. Leave room for deletion,
 
 The [public repository's standard GitHub runners](https://docs.github.com/en/billing/concepts/product-billing/github-actions) have no compute charge. The verification job stops if the repository becomes private. Keep standard runners and the default cache ceiling; the default 10 GB limit cannot bill for extra cache storage unless that ceiling is raised.
 
-GitHub's billing text does not clearly exempt public artifact storage. The [Pages upload action](https://github.com/actions/upload-pages-artifact/blob/v3/action.yml) uses ordinary artifact storage. A Lumi-scoped billing lookup was unavailable with the current CLI permissions, so no zero-dollar account cap has been verified. Optional failure-artifact uploads are removed, and new Pages uploads are paused. The existing live deployment stays available. Set the `LUMI_PAGES_UPLOADS` repository variable to `enabled` only after verifying a zero-dollar spending cap that stops usage; it keeps Pages artifacts for one day. Prefer the prepared Spark hosting migration once its free project is configured. No broader billing permissions or settings were changed.
+The [CI workflow](../.github/workflows/check.yml) runs verification only. It uploads no artifacts and has no deployment credentials. GitHub's billing documentation did not clearly exempt public artifact storage. Use [static Firebase Hosting](deployment.md) for production releases and keep exported iPhone builds local until distribution is approved.
 
 [Apple’s standard program fee](https://developer.apple.com/help/account/membership/program-enrollment/) is US$99 annually, subject to regional pricing and [limited waivers](https://developer.apple.com/help/account/membership/fee-waivers/). Use existing active membership only. No purchase or renewal is authorized. If membership expires, [Apple removes download availability and blocks updates](https://developer.apple.com/help/account/membership/renewal/). Existing domain registration and membership renewal remain separate commitments. The included Firebase site address avoids a new domain purchase.
