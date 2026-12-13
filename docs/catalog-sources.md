@@ -10,6 +10,19 @@ Thirteen films have [credited posters](../src/art/credits.json). Open a movie an
 
 Six Indian movies have original illustrations, including *RRR* and *3 Idiots*. Other films without poster art use a stable geometric design. The app loads artwork only from its own bundle. Imported data cannot add image URLs.
 
+## Finding more posters at no cost
+
+Run the [poster search](../scripts/catalog/find-posters.mjs) from the repository root with Node 24. Use a fresh scratch directory for a new snapshot. The same directory resumes an interrupted run. Stop on a rate limit and respect Retry-After before resuming.
+
+```sh
+node scripts/catalog/find-posters.mjs --refresh /tmp/lumi-poster-review
+node scripts/catalog/find-posters.mjs --offline /tmp/lumi-poster-review
+```
+
+The script checks [Wikidata film poster statements](https://www.wikidata.org/wiki/Property:P3383) in sequential batches and writes `candidates.json` in the scratch directory. On December 13, 2026, 6,545 films yielded 218 file references for 211 titles, including 16 Indian titles. Some files are ads, unrelated images or duplicates. Some posters only appear in [Commons categories](https://commons.wikimedia.org/wiki/Category:Film_posters_of_India). These counts describe the search, not rights clearance.
+
+Before adding any image, check the exact film and edition, the original publisher, the [file license and attribution](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia), the release territories and the distribution channel. A public-domain tag for one country can coexist with a US copyright warning. Check the source and any permission tickets, especially for recent studio posters. Keep a permanent revision link and hashes with the credited file. [App Review §5.2](https://developer.apple.com/app-store/review/guidelines/#intellectual-property) allows Apple to request evidence of authorization. Search results never enter the client directly.
+
 ## Poster galleries
 
 The [gallery index](../src/data/galleries.json) uses the public [Wikidata film identifier P4947](https://www.wikidata.org/wiki/Property:P4947). A visible **Posters on TMDB** link opens an external gallery when the film has a single mapping and no local poster. There is no remote image request while browsing. Gallery availability, titles and individual posters can change. No TMDB API keys or images are bundled. Review [TMDB’s commercial terms](https://www.themoviedb.org/api-terms-of-use) before any integration.
