@@ -257,7 +257,7 @@ test("online lookup retains the selected movie locally across an outage", async 
       unit: { value: "http://www.wikidata.org/entity/Q11574" },
     }] } } });
   }, { times: 1 });
-  const sheet = await search(page, "le jardin");
+  const sheet = await search(page, "le jardin d’hiver");
   await expect(sheet.getByText(/IP address with Wikidata/)).toBeVisible();
   await expect(sheet.getByText("No matches on this device.")).toBeVisible();
   // Wait past the previous automatic search delay. Typing alone stays local.
@@ -265,10 +265,10 @@ test("online lookup retains the selected movie locally across an outage", async 
   expect(queries).toHaveLength(0);
   await sheet.getByRole("textbox").press("Enter");
   await button(sheet, "View " + title).click();
-  expect(queries[0].searchParams.get("q")).toBe("le jardin");
+  expect(queries[0].searchParams.get("q")).toBe("le jardin d’hiver");
   expect(queries[0].searchParams.get("language")).toBe("en");
   expect(queries[1].searchParams.get("query")).toContain("wd:Q100000001");
-  expect(queries[1].searchParams.get("query")).not.toContain("le jardin");
+  expect(queries[1].searchParams.get("query")).not.toContain("le jardin d’hiver");
   const detail = dialog(page, title);
   await expect(detail).toContainText("Camille Martin");
   await expect(detail).toContainText("1991");
