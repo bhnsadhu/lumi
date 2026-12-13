@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Open-source licenses · Lumi</title>
+    <link rel="icon" href="/favicon.svg">
+    <link rel="stylesheet" href="/info.css">
+    <script defer src="/info.js"></script>
+    <style>
+      header { position: sticky; top: 0; background: white; padding-block: env(safe-area-inset-top) 8px; }
+      pre { font-size: .875rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <a class="back" href="/support.html">← Lumi</a>
+        <select id="language" aria-label="Language" hidden>
+          <option value="en" lang="en">English</option>
+          <option value="es" lang="es">Español</option>
+          <option value="fr" lang="fr">Français</option>
+        </select>
+      </header>
+      <article lang="en" data-title="Open-source licenses"><h1>Open-source licenses</h1></article>
+      <article lang="es" data-title="Licencias de código abierto" hidden><h1>Licencias de código abierto</h1></article>
+      <article lang="fr" data-title="Licences open source" hidden><h1>Licences open source</h1></article>
+      <pre id="notices" lang="en"><a href="/licenses.txt">licenses.txt</a></pre>
+    </main>
+    <script>
+      fetch("/licenses.txt").then(async (response) => {
+        if (response.ok) document.getElementById("notices").textContent = await response.text();
+      }).catch(() => {
+        // The text link remains available if the embedded copy cannot load.
+      });
+    </script>
+  </body>
+</html>

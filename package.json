@@ -14,10 +14,13 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:accounts": "playwright test --config playwright.account.config.ts",
+    "release:check": "node scripts/check-release.mjs",
+    "licenses:check": "node scripts/build-licenses.mjs --check --dist dist",
     "ios:sync": "npm run build && cap sync ios",
     "ios:open": "cap open ios"
   },
   "dependencies": {
+    "@capacitor/app": "9.0.2",
     "@capacitor/core": "^9.2.0",
     "@capacitor/filesystem": "^9.0.0",
     "@capacitor/ios": "^9.2.0",

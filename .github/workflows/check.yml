@@ -26,6 +26,7 @@ jobs:
       - run: npm test --prefix backend
       - run: npm run test:interop --prefix backend
       - run: npm run build
+      - run: npm run licenses:check
       - run: npx playwright install --with-deps chromium webkit
       - run: npm run test:e2e
       - run: npm run test:accounts

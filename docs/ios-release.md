@@ -1,8 +1,8 @@
 # Shipping Lumi on iPhone
 
-Lumi bundles its production web assets inside a Capacitor iOS application. The app opens locally, without loading the hosted website. The web release and an installed app use separate storage; export and restore moves a library between them.
+Lumi bundles its production web assets inside a Capacitor iOS application. The app opens locally, without loading the hosted website. Guest libraries remain on each installation. A configured account syncs a private library between the web and installed app; export and restore also work without an account.
 
-The Xcode project is `ios/App/App.xcodeproj`, scheme `App`, bundle identifier `com.bhanusadhu.lumi`. iOS 16 is the minimum supported version. The first native release targets iPhone. Keep the bundle identifier stable after registration.
+The Xcode project is `ios/App/App.xcodeproj`, scheme `App`, bundle identifier `com.bhanusadhu.lumi`. iOS 16.4 is the minimum supported version, matching the explicit web build target. The first native release targets iPhone. Keep the bundle identifier stable after registration.
 
 ## Local tools
 
@@ -24,6 +24,10 @@ The existing paid Apple developer team is selected in the Xcode project. A signe
 
 Create the App Store Connect app record for `com.bhanusadhu.lumi` before uploading. The beta lane can use the existing Xcode account without an API key. For repeatable headless uploads on another machine, the optional API-key path below is supported.
 
+The `beta`, `store_upload` and `listing` lanes first run `npm run release:check`. It refuses an upload without production account configuration, checks both browser and installed-app CORS origins, verifies the API rejects unauthenticated library access, and rejects the uncleared demonstration artwork directories. This protects against accidentally uploading the guest-only build while live services are missing. It does not replace the live journeys and final evidence in [App Store readiness](app-store-readiness.md).
+
+`fastlane ios listing` uploads the three localized metadata folders and the real iPhone screenshots using an App Store Connect API key. It leaves review submission and release disabled. Recapture screenshots after visible product changes before using this lane.
+
 If using an API key, keep the App Store Connect team API key outside the repository, for example in a private directory under `~/.config/lumi/`. Provide these environment variables locally:
 
 ```sh
@@ -39,7 +43,7 @@ Run `fastlane ios beta` with the configured Xcode account, or supply the API-key
 ## Before App Store submission
 
 - Test on a physical iPhone: keyboard, safe areas, VoiceOver, large text, offline restart, file restore and sharing. Simulator and browser checks do not establish hardware behavior.
-- Review the rights to all bundled film artwork. The wider catalog uses CC0 factual metadata and no remote posters; the starter posters need a distribution-rights decision before commercial release.
+- Review the [original title cards and catalog sources](catalog-sources.md), including font licenses. Check that the archive contains no legacy posters or backdrop. [Recapture screenshots](native-validation.md) in all three languages from the final account-enabled build.
 - Complete the listing, localized screenshots, age rating, review contact, content-rights answers, export-compliance answers and App Privacy details in App Store Connect. Do not infer declarations from a successful build.
 - Use `https://lumi.bhanusadhu.com/privacy.html` and `/support.html` for the policy and support URLs. The privacy declaration must match the final binary and its external catalog requests.
 - Confirm the app price is free. This setup adds no purchases, subscriptions or paid services.

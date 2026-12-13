@@ -15,12 +15,17 @@ def required_value(name)
 end
 
 platform :ios do
+  private_lane :release_check do
+    Dir.chdir(PROJECT_ROOT) { sh("npm", "run", "release:check") }
+  end
+
   desc "Build web assets and synchronize the bundled iPhone app"
   lane :prepare do
     Dir.chdir(PROJECT_ROOT) do
       sh("npm", "run", "check")
       sh("npm", "test")
       sh("npm", "run", "ios:sync")
+      sh("node", "scripts/build-licenses.mjs", "--check", "--dist", "ios/App/App/public")
     end
   end
 
@@ -63,6 +68,7 @@ platform :ios do
 
   desc "Build and upload to TestFlight; do not invite or distribute to testers"
   lane :beta do
+    release_check
     archive
     if ENV["APP_STORE_CONNECT_KEY_ID"]
       upload_to_testflight(
@@ -97,6 +103,7 @@ platform :ios do
 
   desc "Upload a signed build to App Store Connect for release preparation"
   lane :store_upload do
+    release_check
     api = apple_api
     archive
     upload_to_app_store(
@@ -104,6 +111,20 @@ platform :ios do
       ipa: File.join(PROJECT_ROOT, "ios/build/Lumi.ipa"),
       skip_metadata: true,
       skip_screenshots: true,
+      submit_for_review: false,
+      automatic_release: false,
+      precheck_include_in_app_purchases: false
+    )
+  end
+
+  desc "Upload localized listing text and iPhone screenshots without submitting for review"
+  lane :listing do
+    release_check
+    upload_to_app_store(
+      api_key: apple_api,
+      skip_binary_upload: true,
+      metadata_path: File.join(PROJECT_ROOT, "fastlane/metadata"),
+      screenshots_path: File.join(PROJECT_ROOT, "fastlane/screenshots"),
       submit_for_review: false,
       automatic_release: false,
       precheck_include_in_app_purchases: false
