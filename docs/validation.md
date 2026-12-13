@@ -1,5 +1,17 @@
 # Release verification
 
+## Current local checkpoint
+
+The current source passed TypeScript, 76 client unit tests, 24 backend security tests and six client/API/PostgreSQL integration scenarios. The optimized build passed all 28 Chrome and iPhone WebKit guest journeys. Backend identity responses are controlled test fixtures; no live Firebase or Neon deployment is established by these results. A separate 19-case iPhone WebKit account suite passed with an isolated identity fixture, including sign-out failures, account switching, invitation retention and deletion recovery.
+
+The backend checks use the actual SQL schema and restricted runtime role. They cover account isolation, token claims and current account status, approval-only following, private labels, block/report behavior and recoverable deletion. The integration suite drives the real client queue through HTTP and PostgreSQL to exercise independent edits, explicit conflict recovery, atomic restore, duplicate delivery, refresh races and lost acknowledgements across relaunch.
+
+The built distribution also passed the dependency-notice check for 43 client dependencies, two runtime helpers and one pinned Swift package. Ruby parsed the Fastlane configuration, and both native property lists passed `plutil`. The release gate correctly refused to proceed because all four live account configuration values are absent. This expected failure prevents uploading the guest preview as the required account-enabled release.
+
+Native invitation and lifecycle evidence is recorded separately in [native validation](native-validation.md). Device discovery found one paired physical iOS device with its connection unavailable, so no physical-device pass was performed. [App Store readiness](app-store-readiness.md) distinguishes local checks, outstanding live journeys and owner-supplied review declarations.
+
+## Earlier checkpoints
+
 The rebuilt baseline at `eef4833` passed 40 unit checks and 24 browser checks. The streaming and recent-release checkpoint at `ec3a3cf` passed 50 unit checks and 28 browser checks, followed by six focused browser checks after timeout adjustments. Browser validation ran against an isolated production build with two workers, across desktop Chrome and iPhone WebKit.
 
 The checks cover an empty first library, bookmark persistence, reaction-based ranking, comparisons and cancellation, private notes, filtering, backup replacement, malformed input, shared links, focus, 44px touch controls, 16px inputs, language switching and narrow-screen overflow. Automated accessibility checks found no serious or critical violations on the tested screens after label fixes. This is not a complete accessibility certification.
