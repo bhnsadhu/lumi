@@ -9,7 +9,8 @@ Guarda las recomendaciones en tu lista de películas por ver. Filtra por género
 Explora los estrenos
 Descubre estrenos de todo el mundo. Abre tus servicios de streaming de Estados Unidos para consultar la disponibilidad y el precio de cada película. También puedes apuntar dónde la viste.
 
-Comparte tus favoritas
-Envía a tus amigos un enlace con hasta diez películas del catálogo público en el orden que tenían al compartirlas. Tus notas, opiniones, películas por ver y títulos añadidos a mano quedan fuera del enlace.
+Sigue a tus amigos de cine
+Invita a alguien con tu código de amistad y decide quién puede seguir tu ranking. Compara las películas que ambos conocéis y guarda una recomendación. Tus notas, películas por ver, historial y preferencias de streaming siguen siendo privados.
 
-Puedes usar Lumi sin cuenta. Tu biblioteca se guarda en este dispositivo. Exporta una copia de seguridad para conservarla o restaurarla en otro dispositivo.
+Lleva tu biblioteca contigo
+Empieza sin cuenta o crea una cuenta gratuita con tu correo para sincronizar la biblioteca entre dispositivos. Exporta una copia cuando quieras. También puedes compartir un enlace con hasta diez películas del catálogo público sin incluir tus notas privadas.

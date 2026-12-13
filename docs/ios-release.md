@@ -28,6 +28,8 @@ The `beta`, `store_upload` and `listing` lanes first run `npm run release:check`
 
 `fastlane ios listing` uploads the three localized metadata folders and the real iPhone screenshots using an App Store Connect API key. It leaves review submission and release disabled. Recapture screenshots after visible product changes before using this lane.
 
+The checked-in English, Spanish and French descriptions are drafts for the account-enabled launch. They describe optional sync and approved friendships, so they must not be uploaded with the current guest-only preview. Verify each claim against the final live build before using the listing lane.
+
 If using an API key, keep the App Store Connect team API key outside the repository, for example in a private directory under `~/.config/lumi/`. Provide these environment variables locally:
 
 ```sh

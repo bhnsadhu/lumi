@@ -4,7 +4,7 @@ Lumi keeps three decisions separate. The viewer chooses which services to check.
 
 ## What the viewer can check
 
-The [service picker](../src/components/Streaming.tsx) covers Netflix, Prime Video, Disney+, Apple TV, Hulu, HBO Max, Paramount+, Tubi and MUBI. Preferences and optional watched-on entries stay in the local library and its backup. People can log a cinema visit or another service without adding a subscription. No account connection, location lookup or background provider request is needed.
+The [service picker](../src/components/Streaming.tsx) covers Netflix, Prime Video, Disney+, Apple TV, Hulu, HBO Max, Paramount+, Tubi and MUBI. Preferences and optional watched-on entries stay in the private library and its backup; configured Lumi accounts synchronize them without sharing them with friends. People can log a cinema visit or another service without adding a subscription. No streaming-account connection, location lookup or background provider request is needed.
 
 | Action | Destination | Reason |
 | --- | --- | --- |
