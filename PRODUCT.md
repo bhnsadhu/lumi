@@ -35,7 +35,7 @@ After watching a film, remember how it compares with films you know. Before movi
 - Unknown facts remain unknown. Zero runtime must never be shown as a factual duration.
 - Guest native and browser libraries are separate. An account can import a guest library with confirmation; signed-in installations share its cloud library. Export and restore also work without an account.
 - Social access requires verified email and the recipient's approval. Blocking removes both directions of access. Reporting and in-app account deletion are required launch features.
-- Title artwork is original typography and illustration. Remote metadata cannot supply arbitrary image URLs to the interface.
+- Films with a verified poster show it with credits. Other films use original typography and illustration. Remote metadata cannot supply arbitrary image URLs to the interface.
 - Site pages have no maker credits or developer-repository links. Help and privacy remain accessible.
 
 ## Product principles

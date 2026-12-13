@@ -58,11 +58,11 @@ async function checkSheet(page: Page, name: string) {
   return sheet;
 }
 
-async function openFilm(page: Page, title: string) {
+async function openFilm(page: Page, title: string, year?: number) {
   await button(page.getByRole("banner"), "Search movies").tap();
   const search = await checkSheet(page, "Search movies");
   await search.getByRole("textbox").fill(title);
-  await button(search, "View " + title).tap();
+  await button(search, "View " + title + (year ? " " + year : "")).tap();
   return checkSheet(page, title);
 }
 
@@ -325,4 +325,35 @@ test("Indian cinema filters, Telugu search, poster credits and saved films work 
   await expect(art.locator(".art-credit img")).toBeVisible();
   await expect.poll(() => art.locator(".art-credit img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(200);
   await expect(art.getByRole("link", { name: "Amartya Bhattacharyya" })).toBeVisible();
+});
+
+test("producer posters load locally and keep their individual license and format", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 690 });
+  const external: string[] = [];
+  const origin = new URL(page.url()).origin;
+  page.on("request", (req) => {
+    if (req.resourceType() === "image" && new URL(req.url()).origin !== origin) external.push(req.url());
+  });
+  for (const [title, year, version, filename, resized] of [
+    ["Kaante", 2002, "3.0", "Kaante_Official_Poster.jpg", true],
+    ["Devadasu", 2006, "4.0", "YVS_Devadasu_02.png", true],
+    ["Lahiri Lahiri Lahirilo", 2002, "4.0", "Lahiri_Lahiri_Lahiri_Lo.jpg", false],
+  ] as const) {
+    const sheet = await openFilm(page, title, year);
+    const credits = sheet.locator(".art-credit");
+    await credits.locator("summary").tap();
+    await checkSheet(page, title);
+    const full = credits.locator("img");
+    await full.evaluate((img: HTMLImageElement) => img.decode());
+    await expect(sheet.locator(".poster.printed img")).toHaveAttribute("src", (await full.getAttribute("src"))!);
+    await expect(credits.locator("a").first()).toHaveAttribute("href", "https://commons.wikimedia.org/wiki/File:" + filename);
+    await expect(credits.getByRole("link", { name: "CC BY-SA " + version })).toHaveAttribute("href",
+      "https://creativecommons.org/licenses/by-sa/" + version);
+    await expect(credits.getByText("Resized for display", { exact: false })).toHaveCount(resized ? 1 : 0);
+    await button(sheet, "Close dialog").tap();
+    await settle(page);
+  }
+  const earlier = await openFilm(page, "Devadasu", 1953);
+  await expect(earlier.locator(".art-credit")).toHaveCount(0);
+  expect(external).toEqual([]);
 });

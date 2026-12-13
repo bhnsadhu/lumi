@@ -651,6 +651,14 @@ body:has(.dialog-overlay) [data-sonner-toaster] { visibility: hidden; }
 
 .poster.printed { background: #181820; }
 .poster.printed img { width: 100%; height: 100%; object-fit: contain; }
+.poster.landscape .print-year {
+  position: absolute;
+  inset: 9% auto auto 8%;
+  font: 650 8cqi/1 var(--font-display);
+  letter-spacing: .07em;
+}
+.poster.landscape .print-year::before { content: attr(data-year); }
+.poster.landscape .poster-title { font-size: 16cqi; }
 .poster.illustrated { background-color: #111524; background-size: 300% 200%; color: #fff8de; }
 .illustrated .poster-title { text-shadow: 0 1px 8px #0009; }
 .art-credit { margin-top: 10px; }

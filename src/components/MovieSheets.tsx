@@ -216,7 +216,7 @@ export function MovieDetail({ movie, actions, onBack, onRemove, note, onChangeNo
         <small>
           <a href={art.source} target="_blank" rel="noreferrer">{art.credit}</a>
           {" · "}<a href={art.licenseURL} target="_blank" rel="noreferrer">{art.license}</a>
-          {" · "}{t("resized")}
+          {art.resized && <>{" · "}{t("resized")}</>}
         </small>
       </details>}
       <div className="detail-actions">

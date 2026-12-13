@@ -2,11 +2,13 @@ import galleries from "../data/galleries.json";
 import credits from "../art/credits.json";
 
 // The manifest and files ship together. A movie or backup cannot supply a URL.
-const files = import.meta.glob<string>("../art/wd-*.jpg", { eager: true, import: "default" });
+const files = import.meta.glob<string>("../art/wd-*.{jpg,png}", { eager: true, import: "default" });
 export function getArt(id: string) {
-  const src = files[`../art/${id}.jpg`];
-  if (!src || !Object.hasOwn(credits, id)) return undefined;
-  return { ...credits[id as keyof typeof credits], src };
+  if (!Object.hasOwn(credits, id)) return undefined;
+  const src = files[`../art/${id}.jpg`] ?? files[`../art/${id}.png`];
+  if (!src) return undefined;
+  const credit = credits[id as keyof typeof credits];
+  return { ...credit, src, resized: !("originalSize" in credit && credit.originalSize) };
 }
 
 // Six original illustrations share one texture. Each panel is 2:3.

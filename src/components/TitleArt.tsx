@@ -329,9 +329,23 @@ function catalogCover(id: string, title: string): Cover {
   };
 }
 
+// A landscape print needs room for its full composition inside the portrait grid.
+const landscapePrints = new Map([
+  ["wd-Q3521964", { title: "Devadasu", paper: "#4a1f19", ink: "#ffdd89" }],
+  ["wd-Q151599", { title: "Metropolis", paper: "#1c2830", ink: "#ffe6ba" }],
+  ["wd-Q1156836", { title: "October", paper: "#161c34", ink: "#f3e9d3" }],
+]);
+
 export const TitleArt = memo(function TitleArt({ movie }: { movie: Movie }) {
   const id = useId();
   const art = getArt(movie.id);
+  const frame = landscapePrints.get(movie.id);
+  if (art && frame) return <span className="poster printed landscape" aria-hidden="true"
+    style={{ color: frame.ink, backgroundColor: frame.paper }}>
+    <span className="print-year" data-year={movie.year} />
+    <img src={art.src} alt="" loading="lazy" decoding="async" />
+    <span className="poster-title" data-title={frame.title} />
+  </span>;
   if (art) return <span className="poster printed" aria-hidden="true">
     <img src={art.src} alt="" loading="lazy" decoding="async" />
   </span>;
