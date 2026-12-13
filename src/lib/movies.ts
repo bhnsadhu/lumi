@@ -8,6 +8,7 @@ export interface Movie {
   poster: string;
   description: string;
   backdrop?: string;
+  source?: string;
 }
 
 export const movies: Movie[] = [
@@ -238,8 +239,78 @@ export const genres = [
   ...new Set(movies.flatMap((movie) => movie.genres)),
 ].sort();
 
+// Keep the original slugs when a translated search finds a bundled film.
+const aliases = new Map([
+  ["wd-Q111668106", "aftersun"],
+  ["wd-Q20382729", "arrival"],
+  ["wd-Q109228991", "dune-part-two"],
+  ["wd-Q208269", "eternal-sunshine"],
+  ["wd-Q83808444", "everything-everywhere-all-at-once"],
+  ["wd-Q1056853", "in-the-mood-for-love"],
+  ["wd-Q13417189", "interstellar"],
+  ["wd-Q20856802", "la-la-land"],
+  ["wd-Q56881140", "little-women"],
+  ["wd-Q21527875", "moonlight"],
+  ["wd-Q61448040", "parasite"],
+  ["wd-Q116025865", "past-lives"],
+  ["wd-Q117663112", "perfect-days"],
+  ["wd-Q63246568", "portrait-of-a-lady-on-fire"],
+  ["wd-Q155653", "spirited-away"],
+  ["wd-Q3521099", "the-grand-budapest-hotel"],
+  ["wd-Q185888", "the-social-network"],
+  ["wd-Q214801", "the-truman-show"],
+  ["wd-Q107089587", "the-worst-person-in-the-world"],
+  ["wd-Q15648198", "whiplash"],
+]);
+
+const bundled = new Map(movies.map((film) => [film.id, film]));
+const added = new Map<string, Movie>();
+const manualId = /^custom-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+export const wikidataId = /^wd-Q[1-9]\d{0,10}$/;
+
 export function getMovie(id: string | undefined): Movie | undefined {
-  return movies.find((candidate) => candidate.id === id);
+  if (!id) return undefined;
+  return bundled.get(aliases.get(id) || id) ?? added.get(id);
+}
+
+/** Both manual entries and Wikidata films need metadata in a local backup. */
+export function isRemoteMovie(movie: Movie | string | undefined): boolean {
+  const id = typeof movie === "string" ? movie : movie?.id;
+  return !!id && !aliases.has(id) && (wikidataId.test(id) || manualId.test(id));
+}
+
+/** Rebuild the record from plain data. Imported URLs never become requests. */
+export function validateMovie(input: unknown): Movie | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const entry = input as Record<string, unknown>;
+  const id = entry.id;
+  if (typeof id !== "string") return null;
+  const original = bundled.get(aliases.get(id) || id);
+  if (original) return original;
+  if (!isRemoteMovie(id) || typeof entry.title !== "string") return null;
+  const title = entry.title.trim();
+  const { year = 0, runtime = 0, director = "", description = "", genres = [] } = entry;
+  if (
+    !title || title.length > 500 ||
+    typeof year !== "number" || !Number.isInteger(year) || (year !== 0 && (year < 1800 || year > 2200)) ||
+    typeof runtime !== "number" || !Number.isInteger(runtime) || runtime < 0 || runtime > 100_000 ||
+    typeof director !== "string" || director.length > 500 ||
+    typeof description !== "string" || description.length > 1_000 ||
+    !Array.isArray(genres) || genres.length > 20 ||
+    !genres.every((genre) => typeof genre === "string" && genre.length <= 80)
+  ) return null;
+  return {
+    id, title, year, runtime, director: director.trim(), description: description.trim(),
+    genres: [...new Set<string>(genres)], poster: "",
+    ...(wikidataId.test(id) ? { source: `https://www.wikidata.org/wiki/${id.slice(3)}` } : {}),
+  };
+}
+
+export function registerMovie(movie: Movie): Movie {
+  const validated = validateMovie(movie);
+  if (!validated) throw new Error("Invalid movie");
+  if (isRemoteMovie(validated)) added.set(validated.id, validated);
+  return validated;
 }
 
 export function formatRuntime(minutes: number): string {
