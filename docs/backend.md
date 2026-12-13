@@ -1,6 +1,6 @@
 # Accounts, private sync and following
 
-The [account API](../backend/api.ts) is a separate Node 24 project. The GitHub Pages site and iPhone client can use the same HTTPS endpoint. The [client configuration](../src/lib/account-config.ts) keeps the app in guest mode when an endpoint or Firebase setting is missing. The server has no production fallback to local test accounts or an in-memory database.
+The [account API](../backend/api.ts) is a separate Node 24 project. Keep GitHub Pages in guest mode. The iPhone client can call this endpoint directly. Follow the [web deployment plan](deployment.md) before enabling web accounts. The [client configuration](../src/lib/account-config.ts) keeps the app in guest mode when an endpoint or Firebase setting is missing. The server has no production fallback to local test accounts or an in-memory database.
 
 ## Provider decision
 
@@ -50,7 +50,28 @@ A friend code identifies a potential connection. Only the recipient can approve 
 
 A viewer can privately label a pending or approved connection in either direction. The `nickname` action accepts a friend code and a name of up to 32 Unicode code points after trimming and normalization. An empty name removes the label. The server stores each viewer’s choice separately and returns it only to that viewer in the friends list. Labels stay out of profiles, rankings, reports, links and library backups. Ending the last connection or blocking removes both viewers’ labels. A new request starts without labels.
 
-Account deletion first erases the library, sync receipts, private labels in both directions, profile, reports and social edges in a transaction. It retains an erasure marker keyed by the one-way identifier. Then the server calls [Firebase account deletion](https://firebase.google.com/docs/reference/rest/auth#section-delete-account) with the same fresh ID token. An interrupted provider request can be retried without recreating the library. The marker is retained to prevent a stale device from recreating an erased profile. Review retention and account recovery procedures before launch. Database recovery history can outlast an active record. Do not restore erased accounts from an old branch or snapshot. [Apple’s deletion guidance](https://developer.apple.com/support/offering-account-deletion-in-your-app/) also requires a clear in-app process.
+### Account deletion and recovery
+
+After recent authentication, the server removes the library, sync receipts, private labels in both directions, profile, reports and social edges in one transaction. That transaction also records a permanent deletion marker. Only after commit does the server request [Firebase account deletion](https://firebase.google.com/docs/reference/rest/auth#section-delete-account) with the same token.
+
+- **204** confirms both steps. A lost Firebase response triggers one lookup. Only an explicit `USER_NOT_FOUND` can establish absence. An optional timestamp failure leaves the deletion intact. A missing confirmation timestamp alone says nothing about the provider’s outcome.
+- **503 with `erasure_pending`** means the app data is gone and the provider step needs verification. An authenticated account that still exists receives the same error on library reads and sync attempts from any device. No library is returned or recreated. Other connectivity or authentication failures do not prove either outcome.
+- **A lost client response** can be retried with the same token within five minutes of authentication. A deleted identity can receive a 204 acknowledgement only for a valid signed token whose digest and owner match an unexpired deletion marker and whose Firebase lookup explicitly reports absence. This authorizes no data access. A disabled account, revoked credential, empty lookup result or different token cannot obtain this acknowledgement.
+
+If the identity still exists, reauthenticate and retry the deletion. If the user cannot sign back in and the result remains uncertain, support must verify ownership privately before checking the provider record and the matching deletion marker. Never ask for a password or bearer token. Use the project’s trusted identity console and restricted database access. Confirm the original UID before taking action, since a newly registered user may have the same email. Escalate unresolved cases to the account operator. Never recreate the library to diagnose a failed deletion. Follow [Apple’s account deletion guidance](https://developer.apple.com/support/offering-account-deletion-in-your-app/).
+
+The one-way owner key, original `started_at` and optional first `confirmed_at` remain indefinitely to prevent stale devices from recreating a profile. A fresh authorized retry replaces only the token digest and retry deadline. The digest becomes unusable at token expiry or five minutes after authentication, whichever comes first. Another committed deletion clears expired digests and deadlines. There is no scheduled job, so unused digests may remain indefinitely. An operator can also clear expired digests without removing the permanent markers.
+
+```sql
+update lumi.erasures set retry_hash = null, retry_until = null
+where retry_until <= now();
+```
+
+Provider logs and database recovery history have separate retention periods. Never reintroduce erased accounts when recovering an older database backup. Reconcile current deletion markers before restoring service.
+
+### Moderation
+
+Each reporter and target pair has one queue entry. A report of abuse escalates an open spam or other report while preserving its original queue time. Repeated submissions cannot move or downgrade it. A new report after resolution reopens that entry.
 
 Before opening social access, assign a moderator, publish contact and conduct rules, set a response target and test the full report process. [Apple’s user-generated content guidance](https://developer.apple.com/app-store/review/guidelines/#user-generated-content) includes filtering, reporting, blocking and a way to contact the operator. The current design permits no public free text. A reviewer with a separate privileged connection can inspect the queue without pulling libraries.
 

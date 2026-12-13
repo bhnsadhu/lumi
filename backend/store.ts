@@ -7,6 +7,12 @@ export type Database = { transaction<T>(run: (query: Query) => Promise<T>): Prom
 type Member = { owner: string; code: string; suspended: boolean };
 const notFound = () => new Problem(404, "not_found");
 
+async function checkErasure(query: Query, owner: string) {
+  if ((await query("select 1 from lumi.erasures where owner=$1", [owner])).length) {
+    throw new Problem(503, "erasure_pending");
+  }
+}
+
 function account(row: State & { code: string }): Account {
   return { revision: row.revision, library: row.library, profile: { code: row.code } };
 }
@@ -57,12 +63,9 @@ export function store(db: Database) {
     read(owner: string) {
       return db.transaction(async (query) => {
         await query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [owner]);
+        await checkErasure(query, owner);
         await query("insert into lumi.accounts (owner,code) values($1,$2) on conflict (owner) do nothing",
           [owner, randomBytes(8).toString("hex")]);
-        // The insert above rolls back if the identity was erased.
-        if ((await query("select 1 from lumi.erasures where owner=$1", [owner])).length) {
-          throw new Problem(403, "forbidden");
-        }
         const [current] = await query<State & Member>(
           "select code,revision,library,suspended from lumi.accounts where owner=$1", [owner]);
         if (!current || current.suspended) throw new Problem(403, "forbidden");
@@ -73,6 +76,7 @@ export function store(db: Database) {
       return db.transaction(async (query) => {
         const [row] = await query<State & Member>(
           "select code,revision,library,clocks,suspended from lumi.accounts where owner=$1 for update", [owner]);
+        if (!row) await checkErasure(query, owner);
         if (!row || row.suspended) throw new Problem(403, "forbidden");
         const digest = createHash("sha256").update(JSON.stringify(patch)).digest("hex");
         const [prior] = await query<{ digest: string }>(
@@ -166,22 +170,34 @@ export function store(db: Database) {
     report(owner: string, report: Report) {
       return db.transaction(async (query) => {
         const other = (await lock(query, owner, report.code))!;
-        // Reports remain possible after blocking the subject.
+        // Keep one place in the queue. A new abuse report can raise the
+        // severity of an open item without moving it behind newer reports.
         await query(`insert into lumi.reports(reporter,target,reason) values($1,$2,$3)
-           on conflict (reporter,target) do update set reason=excluded.reason, created_at=now(), resolution=null
-           where lumi.reports.resolution is not null`, [owner, other.owner, report.reason]);
+           on conflict (reporter,target) do update set reason=excluded.reason,
+             created_at=case when lumi.reports.resolution is null then lumi.reports.created_at else now() end,
+             resolution=null
+           where lumi.reports.resolution is not null
+             or (excluded.reason='abuse' and lumi.reports.reason<>'abuse')`, [owner, other.owner, report.reason]);
       });
     },
-    erase(owner: string) {
+    erase(owner: string, proof: string, expires: number) {
       return db.transaction(async (query) => {
         await query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [owner]);
-        await query("insert into lumi.erasures(owner) values($1) on conflict do nothing", [owner]);
+        await query("update lumi.erasures set retry_hash=null, retry_until=null where retry_until <= now()");
+        await query(`insert into lumi.erasures(owner,retry_hash,retry_until) values($1,$2,to_timestamp($3))
+          on conflict (owner) do update set retry_hash=excluded.retry_hash, retry_until=excluded.retry_until`,
+          [owner, proof, expires]);
         await query("delete from lumi.accounts where owner=$1", [owner]);
       });
     },
+    hasErasure(owner: string, proof: string) {
+      return db.transaction(async (query) => (await query(
+        "select 1 from lumi.erasures where owner=$1 and retry_hash=$2 and retry_until > now()", [owner, proof],
+      )).length === 1);
+    },
     confirmErasure(owner: string) {
       return db.transaction(async (query) => {
-        await query("update lumi.erasures set confirmed_at=now() where owner=$1", [owner]);
+        await query("update lumi.erasures set confirmed_at=now() where owner=$1 and confirmed_at is null", [owner]);
       });
     },
   };

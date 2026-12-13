@@ -59,7 +59,11 @@ create index reports_target on lumi.reports(target);
 create table lumi.erasures (
   owner text primary key,
   started_at timestamptz not null default now(),
-  confirmed_at timestamptz
+  confirmed_at timestamptz,
+  retry_hash text check (retry_hash ~ '^[0-9a-f]{64}$'),
+  retry_until timestamptz,
+  check ((retry_hash is null) = (retry_until is null))
 );
+create index expired_erasure_retries on lumi.erasures(retry_until) where retry_until is not null;
 revoke all on all tables in schema lumi from public;
 commit;

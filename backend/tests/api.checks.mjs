@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { readFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
+import { generateKeyPair, SignJWT } from "jose";
 import { allowedOrigins, createApi } from "../api.ts";
 import { Problem } from "../domain.ts";
+import { firebaseIdentity } from "../identity.ts";
 
 const origin = "https://lumi.bhanusadhu.com";
 const sql = new PGlite();
@@ -158,14 +160,22 @@ test("requires fresh authentication, then deletes even unverified users and fenc
   await erase("a-stale", 401);
   assert.equal((await get("a")).library.notes.arrival, "erase this");
   api = setup({ ...auth, async erase() { throw new Error("identity provider down"); } });
-  await erase("a-unverified", 503);
-  await get("a", "me", 403);
+  const pending = { error: "erasure_pending" };
+  assert.deepEqual(await erase("a-unverified", 503), pending);
+  assert.deepEqual(await get("a", "me", 503), pending);
+  assert.deepEqual(await sync("a", 1, [note("late update")], 503), pending);
   assert.deepEqual((await get("b", "friends")).following, []);
   assert.equal((await sql.query("select * from lumi.receipts")).rows.length, 0);
+  const [original] = (await sql.query("select * from lumi.erasures")).rows;
+  assert.equal(original.confirmed_at, null);
   api = setup();
-  await erase("a-unverified");
-  await get("a", "me", 403);
-  assert.equal((await sql.query("select * from lumi.erasures where confirmed_at is not null")).rows.length, 1);
+  await erase("a");
+  assert.deepEqual(await get("a", "me", 503), pending);
+  const [completed] = (await sql.query("select * from lumi.erasures")).rows;
+  assert(completed.confirmed_at);
+  assert.deepEqual(original.started_at, completed.started_at);
+  assert.notEqual(original.retry_hash, completed.retry_hash);
+  assert.equal((await sql.query("select * from lumi.accounts where owner=$1", ["a".repeat(64)])).rows.length, 0);
   assert.equal(await me("b"), b);
 });
 
@@ -304,4 +314,110 @@ test("last-edge removal, decline, block and deletion scrub both viewers' private
   await label();
   await erase("a");
   assert.equal(await count(), 0);
+});
+
+test("an open report can escalate to abuse without duplicates or a later downgrade", async () => {
+  await me("a");
+  const b = await me("b"), c = await me("c");
+  const report = (code, reason) => send("a", "reports", { code, reason }, "POST", 204);
+  await report(b, "spam");
+  await report(c, "other");
+  const rows = async () => (await sql.query(
+    "select reason,created_at,resolution from lumi.reports order by target"
+  )).rows;
+  const original = await rows();
+  for (const code of [b, c]) await report(code, "abuse");
+  const escalated = await rows();
+  assert.deepEqual(escalated.map((r) => r.created_at), original.map((r) => r.created_at));
+  assert.deepEqual(escalated.map((entry) => entry.reason), ["abuse", "abuse"]);
+  for (const reason of ["abuse", "spam", "other"]) await report(b, reason);
+  assert.deepEqual(await rows(), escalated);
+  await sql.exec("update lumi.reports set resolution='resolved'");
+  await report(b, "other");
+  assert.deepEqual((await rows()).map(({ reason, resolution }) => [reason, resolution]),
+    [["other", null], ["abuse", "resolved"]]);
+});
+
+test("a failed timestamp update cannot undo a deletion and only the authorized token can replay it", async () => {
+  const keys = await generateKeyPair("RS256");
+  const now = Math.floor(Date.now() / 1000);
+  const sign = (extra = {}, key = keys.privateKey) => new SignJWT({
+    iss: "https://securetoken.google.com/lumi-tests", aud: "lumi-tests", sub: "test-owner",
+    auth_time: now - 30, iat: now, exp: now + 3600, email_verified: true,
+    firebase: { sign_in_provider: "password" }, ...extra,
+  }).setProtectedHeader({ alg: "RS256", kid: "local" }).sign(key);
+  const token = await sign();
+  let state = "missing", deletes = 0, calls = 0;
+  const identity = firebaseIdentity("lumi-tests", "test-key", async () => keys.publicKey, async (url) => {
+    calls++;
+    if (url.pathname.endsWith(":delete")) {
+      deletes++;
+      state = "missing";
+      return Response.json({});
+    }
+    if (state === "missing") return Response.json({ error: { message: "USER_NOT_FOUND" } }, { status: 400 });
+    if (state === "invalid") return Response.json({ error: { message: "INVALID_ID_TOKEN" } }, { status: 400 });
+    if (state === "unknown") throw new Error("lookup timed out");
+    return Response.json({ users: [{ localId: "test-owner", emailVerified: true, disabled: state === "disabled",
+      validSince: String(state === "revoked" ? now : now - 60) }] });
+  });
+  let failAudit = true;
+  const audited = {
+    transaction: (run) => db.transaction((query) => run((text, params) => {
+      if (failAudit && text.includes("set confirmed_at")) throw new Error("audit unavailable");
+      return query(text, params);
+    })),
+  };
+  api = createApi(audited, identity, new Set([origin]));
+  await erase(token, 401); // A missing Firebase user alone is insufficient.
+  assert.equal((await sql.query("select * from lumi.erasures")).rows.length, 0);
+  state = "active";
+  await me(token);
+  await erase(token);
+  const marker = async () => (await sql.query("select * from lumi.erasures")).rows[0];
+  const erased = await marker();
+  assert.equal(erased.confirmed_at, null);
+  assert.equal(erased.retry_hash, createHash("sha256").update(token).digest("hex"));
+  assert.equal(erased.retry_until.getTime(), (now + 270) * 1000);
+  assert.equal((await sql.query("select * from lumi.accounts")).rows.length, 0);
+  failAudit = false;
+  await get(token, "me", 401);
+  await get(token, "friends", 401);
+  await sync(token, 0, [note("unwanted")], 401);
+  await erase(await sign({ jti: "other-session" }), 401);
+  await erase(await sign({ sub: "other-user" }), 401);
+  await erase(await sign({ auth_time: now - 350 }), 401);
+  const callsBeforeForgery = calls;
+  const foreign = await generateKeyPair("RS256");
+  await erase(await sign({}, foreign.privateKey), 401);
+  await erase(await sign({ aud: "another-project" }), 401);
+  assert.equal(calls, callsBeforeForgery);
+  for (state of ["disabled", "revoked", "invalid"]) await erase(token, 401);
+  state = "unknown";
+  assert.deepEqual(await erase(token, 503), { error: "unavailable" });
+  assert.equal((await marker()).confirmed_at, null);
+  state = "missing";
+  await erase(token);
+  const confirmed = await marker();
+  assert(confirmed.confirmed_at);
+  await erase(token);
+  assert.deepEqual(await marker(), confirmed);
+  await sql.exec("update lumi.erasures set retry_until=now()-interval '1 second'");
+  await erase(token, 401);
+  assert.equal(deletes, 1);
+  api = setup();
+  await erase("b");
+  const cleaned = (await sql.query("select * from lumi.erasures where owner=$1", [erased.owner])).rows[0];
+  assert.equal(cleaned.retry_hash, null);
+  assert.equal(cleaned.retry_until, null);
+  assert.deepEqual(cleaned.started_at, erased.started_at);
+  assert.deepEqual(cleaned.confirmed_at, confirmed.confirmed_at);
+});
+
+test("a failed database transaction never asks Firebase to erase an account", async () => {
+  let attempts = 0;
+  api = createApi({ transaction: async () => { throw new Error("unavailable"); } },
+    { ...auth, async erase() { attempts++; } }, new Set([origin]));
+  assert.deepEqual(await erase("a", 503), { error: "unavailable" });
+  assert.equal(attempts, 0);
 });

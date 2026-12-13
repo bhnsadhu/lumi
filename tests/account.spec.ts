@@ -411,3 +411,154 @@ test("approval unlocks a friend’s ranking, reporting flags abuse and blocking 
   expect(rankingViews).toBe(1);
   expect(service.account.library.watchlist).toEqual(["arrival"]);
 });
+
+async function requestDeletion(page: Page) {
+  const m = accountMessages.en;
+  await button(page, m.deleteAccount).tap();
+  await page.getByLabel(m.password, { exact: true }).fill("example");
+  await button(page, m.deleteAction).tap();
+}
+
+const me = "https://account.example.invalid/v1/me";
+const cors = { "Access-Control-Allow-Origin": "*" };
+
+test("a lost deletion response retries exactly once with the original token", async ({ page }) => {
+  await openProfile(page);
+  await signIn(page);
+  const tokens: string[] = [];
+  await page.route(me, async (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    tokens.push(route.request().headers().authorization);
+    if (tokens.length === 1) return route.abort();
+    await route.fulfill({ status: 204, headers: cors });
+  });
+  await page.evaluate(() => sessionStorage.setItem("fixture-count-tokens", "0"));
+  await requestDeletion(page);
+  await expect(button(page, accountMessages.en.signIn)).toBeVisible();
+  expect(tokens).toEqual(["Bearer fixture-token-0", "Bearer fixture-token-0"]);
+});
+
+test("an unconfirmed provider deletion stays in recovery until a fresh explicit retry", async ({ page }) => {
+  const m = accountMessages.en;
+  const service = await openProfile(page);
+  service.account.library.notes.arrival = "This note must disappear";
+  await signIn(page);
+  let attempts = 0;
+  await page.route(me, async (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    attempts++;
+    if (attempts === 1) return route.fulfill({ status: 503, headers: cors, json: { error: "erasure_pending" } });
+    if (attempts === 2) return route.abort();
+    return route.fulfill({ status: 204, headers: cors });
+  });
+  await requestDeletion(page);
+  await expect(page.getByRole("alert")).toHaveText(m.deletionPendingInfo);
+  await expect(page.getByRole("link", { name: m.contact })).toHaveAttribute("href", "mailto:sadhubhanu07@gmail.com");
+  await expect(page.getByText("This note must disappear")).toHaveCount(0);
+  expect(await page.evaluate((key) => localStorage.getItem(key), cache)).toBeNull();
+  const reads = service.reads;
+  await page.goto("/#friends");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: m.deletionPending })).toBeVisible();
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  expect(service.reads).toBe(reads);
+  expect(attempts).toBe(2);
+  await button(page, m.deleteAccount).tap();
+  await page.getByLabel(m.password, { exact: true }).fill("incorrect");
+  await button(page, m.deleteAction).tap();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("alert")).toHaveText(m.invalidLogin);
+  await expect(dialog.getByRole("link", { name: m.contact })).toHaveAttribute("href", "mailto:sadhubhanu07@gmail.com");
+  expect(attempts).toBe(2);
+  await button(page, english.cancel).tap();
+  await requestDeletion(page);
+  await expect(page.getByRole("link", { name: m.signIn, exact: true })).toBeVisible();
+  expect(attempts).toBe(3);
+});
+
+test("a second lost response stops automatic retries without announcing deletion", async ({ page }) => {
+  const m = accountMessages.en;
+  await openProfile(page);
+  await signIn(page);
+  let attempts = 0;
+  await page.route(me, (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    attempts++;
+    return route.abort();
+  });
+  await requestDeletion(page);
+  await expect(page.getByRole("dialog").getByRole("alert")).toHaveText(m.unavailable);
+  expect(attempts).toBe(2);
+  await button(page, english.cancel).tap();
+  await expect(page.getByText(m.synced)).toBeVisible();
+  expect(await page.evaluate((key) => localStorage.getItem(key), cache)).toBeTruthy();
+});
+
+test("a pending erasure while saving stops sync and removes the queued edit", async ({ page }) => {
+  const m = accountMessages.en;
+  await openProfile(page);
+  await signIn(page);
+  let attempts = 0;
+  await page.route("https://account.example.invalid/v1/sync", (route) => {
+    attempts++;
+    return route.fulfill({ status: 503, headers: cors, json: { error: "erasure_pending" } });
+  });
+  await page.goto("/#discover");
+  await button(page, english.saveTitle.replace("{movie}", "Interstellar")).tap();
+  await expect(page.getByRole("heading", { name: m.deletionPending })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: m.deletionPending })).toBeVisible();
+  expect(attempts).toBe(1);
+  expect(await page.evaluate((key) => localStorage.getItem(key), cache)).toBeNull();
+});
+
+test("a conflict refresh cannot hide a pending erasure", async ({ page }) => {
+  const service = await openProfile(page, "conflict");
+  await signIn(page);
+  await page.route(me, (route) => route.fulfill({ status: 503, headers: cors, json: { error: "erasure_pending" } }));
+  await page.goto("/#discover");
+  await button(page, english.saveTitle.replace("{movie}", "Interstellar")).tap();
+  await expect(page.getByRole("heading", { name: accountMessages.en.deletionPending })).toBeVisible();
+  expect(service.writes).toBe(1);
+  expect(await page.evaluate((key) => localStorage.getItem(key), cache)).toBeNull();
+});
+
+test("a pending erasure on another installation hides the cache and still allows sign-out", async ({ page }) => {
+  const m = accountMessages.en;
+  await openProfile(page);
+  await signIn(page);
+  await page.route(me, (route) => route.fulfill({ status: 503, headers: cors, json: { error: "erasure_pending" } }));
+  await page.reload();
+  await expect(page.getByRole("heading", { name: m.deletionPending })).toBeVisible();
+  expect(await page.evaluate((key) => localStorage.getItem(key), cache)).toBeNull();
+  await button(page, m.signOut).tap();
+  await button(page, m.signOut).tap();
+  await expect(button(page, m.signIn)).toBeVisible();
+});
+
+test("other deletion errors and unexpected success responses never imply erasure", async ({ page }) => {
+  const m = accountMessages.en;
+  await openProfile(page);
+  await signIn(page);
+  const replies = [
+    { status: 503, error: "unavailable", expected: m.unavailable },
+    { status: 401, error: "unauthorized", expected: m.expired },
+    { status: 403, error: "forbidden", expected: m.failed },
+    { status: 400, error: "erasure_pending", expected: m.unavailable },
+    { status: 202, error: null, expected: m.unavailable },
+  ];
+  let attempts = 0;
+  await page.route(me, (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    const { status, error } = replies[attempts++];
+    return route.fulfill({ status, headers: cors, json: { error } });
+  });
+  for (const reply of replies) {
+    await requestDeletion(page);
+    await expect(page.getByRole("dialog").getByRole("alert")).toHaveText(reply.expected);
+    await button(page, english.cancel).tap();
+    await expect(page.getByText(m.synced)).toBeVisible();
+    expect(await page.evaluate((key) => localStorage.getItem(key), cache)).toBeTruthy();
+  }
+  expect(attempts).toBe(replies.length);
+});

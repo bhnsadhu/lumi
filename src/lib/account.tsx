@@ -1,12 +1,12 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { User } from "firebase/auth";
-import type { Account as ServerAccount } from "../../backend/contracts";
+import type { Account as ServerAccount, SyncRequest } from "../../backend/contracts";
 import { useLocale } from "./i18n";
 import { accountsEnabled } from "./account-config";
-import { accountRequest } from "./account-api";
+import { AccountError, accountRequest } from "./account-api";
 import { login, logout, observeAccount, passwordEmail, reauthenticate, refreshUser, verificationEmail } from "./account-auth";
 import { AccountSync, type SyncSnapshot } from "./account-sync";
-import { hydrateLibrary, readLibrary, saveLibrary, type Library } from "./library";
+import { emptyLibrary, hydrateLibrary, readLibrary, saveLibrary, type Library } from "./library";
 import { clearRegisteredMovies } from "./movies";
 import { clearMovieSearchCache } from "./movie-search";
 import { startNativeApp } from "./native-app";
@@ -15,11 +15,12 @@ import { accountMessages } from "./account-messages";
 
 type Viewer = { uid: string; email: string; emailVerified: boolean };
 type Exit = "signOut" | "deleted";
+type SessionMarker = Exit | "erasure_pending";
 const exitKey = (uid: string) => "lumi-logout:" + uid;
 
 // Firebase can retain the old identity when its persistence layer fails.
 // Record only the outstanding action so a reload cannot reopen that library.
-function pendingExit(uid: string, change?: Exit | null): Exit | null {
+function pendingExit(uid: string, change?: SessionMarker | null): SessionMarker | null {
   const key = exitKey(uid);
   for (const name of ["localStorage", "sessionStorage"] as const) {
     try {
@@ -28,7 +29,7 @@ function pendingExit(uid: string, change?: Exit | null): Exit | null {
       else if (change) storage.setItem(key, change);
       else {
         const value = storage.getItem(key);
-        if (value === "signOut" || value === "deleted") return value;
+        if (value === "signOut" || value === "deleted" || value === "erasure_pending") return value;
       }
     } catch { /* Try the other store even when one is blocked. */ }
   }
@@ -64,6 +65,15 @@ function useAccountController() {
     forgetInvitation();
   }
 
+  function recoverDeletion(uid: string) {
+    if (identity.current?.uid !== uid) return;
+    pendingExit(uid, "erasure_pending");
+    clearAccount();
+    setSnapshot({
+      library: emptyLibrary(), status: "error", code: null, error: "erasure_pending", pendingCount: 0, saved: true,
+    });
+  }
+
   async function endSession(uid: string, reason: Exit) {
     const current = identity.current;
     if (!current || current.uid !== uid) return;
@@ -97,13 +107,29 @@ function useAccountController() {
     clearMovieSearchCache();
     const uid = next.uid;
     const reason = pendingExit(uid);
+    if (reason === "erasure_pending") return recoverDeletion(uid);
     if (reason) {
       setExit({ reason, busy: false });
       return;
     }
+    // Handle a revoked session before sync can treat the response as a
+    // recoverable conflict, including during a second read to resolve one.
+    const request = async (signal: AbortSignal, body?: SyncRequest) => {
+      try {
+        return await accountRequest<ServerAccount>(body ? "/v1/sync" : "/v1/me", {
+          method: body ? "POST" : "GET", body, signal, userId: uid,
+        });
+      } catch (error) {
+        if (!signal.aborted && error instanceof AccountError) {
+          if (error.code === "erasure_pending") recoverDeletion(uid);
+          if (error.code === "unauthorized") void endSession(uid, "signOut");
+        }
+        throw error;
+      }
+    };
     const local = new AccountSync(uid, {
-      get: (signal) => accountRequest<ServerAccount>("/v1/me", { signal, userId: uid }),
-      send: (body, signal) => accountRequest<ServerAccount>("/v1/sync", { method: "POST", body, signal, userId: uid }),
+      get: request,
+      send: (body, signal) => request(signal, body),
     }, {
       getItem: (key) => localStorage.getItem(key),
       setItem: (key, value) => localStorage.setItem(key, value),
@@ -111,11 +137,7 @@ function useAccountController() {
     });
     store.current = local;
     local.subscribe(() => {
-      if (alive.current && store.current === local) {
-        const snapshot = local.getSnapshot();
-        setSnapshot(snapshot);
-        if (snapshot.error === "unauthorized") void endSession(uid, "signOut");
-      }
+      if (alive.current && store.current === local) setSnapshot(local.getSnapshot());
     });
     setSnapshot(local.getSnapshot());
     void local.sync();
@@ -138,6 +160,7 @@ function useAccountController() {
     };
     const otherTab = (event: StorageEvent) => {
       const uid = store.current?.uid;
+      if (uid && event.key === exitKey(uid) && event.newValue === "erasure_pending") return recoverDeletion(uid);
       if (uid && event.key === exitKey(uid) && (event.newValue === "signOut" || event.newValue === "deleted")) {
         clearAccount();
         setSnapshot(guestSnapshot());
@@ -196,7 +219,12 @@ function useAccountController() {
     const uid = user?.uid;
     if (!uid || identity.current?.uid !== uid) throw new Error("Sign in first");
     await reauthenticate(password);
-    await accountRequest<void>("/v1/me", { method: "DELETE", userId: uid });
+    try {
+      await accountRequest<void>("/v1/me", { method: "DELETE", userId: uid });
+    } catch (error) {
+      if (error instanceof AccountError && error.code === "erasure_pending") recoverDeletion(uid);
+      throw error;
+    }
     await endSession(uid, "deleted");
   }
 

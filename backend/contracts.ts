@@ -51,5 +51,5 @@ export type FriendRanking = { code: string; ranked: string[] };
 export type Report = { code: string; reason: "spam" | "abuse" | "other" };
 export type Failure = {
   error: "unauthorized" | "verify_email" | "reauthenticate" | "invalid" | "conflict" | "not_found"
-    | "forbidden" | "too_large" | "rate_limited" | "unavailable";
+    | "forbidden" | "too_large" | "rate_limited" | "unavailable" | "erasure_pending";
 };

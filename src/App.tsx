@@ -15,6 +15,7 @@ import { Profile } from "./components/Profile";
 import { ServicePicker } from "./components/Streaming";
 import { Ranking } from "./components/Ranking";
 import { AccountProvider, useAccount } from "./lib/account";
+import { Account } from "./components/Account";
 
 const tabs = {
   discover: Compass, rankings: ListOrdered, watchlist: Bookmark, friends: Users, profile: CircleUserRound,
@@ -301,7 +302,8 @@ export default function App() {
 }
 
 function AccountApp() {
-  const { user } = useAccount();
+  const { user, errorCode } = useAccount();
   useEffect(() => { toast.dismiss(); }, [user?.uid]);
+  if (user && errorCode === "erasure_pending") return <main className="view profile"><Account /></main>;
   return <Lumi key={user?.uid ?? "guest"} />;
 }

@@ -7,5 +7,6 @@ grant select, insert, delete on lumi.receipts, lumi.blocks to lumi_api;
 grant select, insert, update (accepted), delete on lumi.follows to lumi_api;
 grant select, insert, update (name), delete on lumi.friend_labels to lumi_api;
 grant select, insert (reporter, target, reason), update (reason, created_at, resolution) on lumi.reports to lumi_api;
-grant select, insert (owner), update (confirmed_at) on lumi.erasures to lumi_api;
+grant select, insert (owner, retry_hash, retry_until), update (confirmed_at, retry_hash, retry_until)
+  on lumi.erasures to lumi_api;
 commit;

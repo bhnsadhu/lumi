@@ -8,22 +8,39 @@ export class AccountError extends Error {
   }
 }
 
-export async function accountRequest<T>(path: string, options: {
+type RequestOptions = {
   method?: "GET" | "POST" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
   userId?: string;
-} = {}): Promise<T> {
+};
+
+export async function accountRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   if (!accountConfig.api || !path.startsWith("/v1/")) throw new AccountError("unavailable");
+  const url = accountConfig.api + path;
+  const token = identityToken(options.userId);
+  try {
+    return await send<T>(url, options, token);
+  } catch (error) {
+    // A response can be lost after Firebase has removed the account. Retry
+    // only the original request with the same recently verified identity.
+    if (path !== "/v1/me" || options.method !== "DELETE" || options.signal?.aborted ||
+      !(error instanceof AccountError) || !["offline", "erasure_pending"].includes(error.code)) throw error;
+    try { return await send<T>(url, options, token); }
+    catch (retry) { throw error.code === "erasure_pending" ? error : retry; }
+  }
+}
+
+async function send<T>(url: string, options: RequestOptions, identity: Promise<string>): Promise<T> {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   const timeout = setTimeout(cancel, 15_000);
   options.signal?.addEventListener("abort", cancel, { once: true });
   if (options.signal?.aborted) cancel();
   try {
-    const token = await identityToken(options.userId);
+    const token = await identity;
     controller.signal.throwIfAborted();
-    const response = await fetch(accountConfig.api + path, {
+    const response = await fetch(url, {
       method: options.method ?? "GET", signal: controller.signal,
       credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
       headers: {
@@ -33,7 +50,9 @@ export async function accountRequest<T>(path: string, options: {
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
     if (response.status === 204) return undefined as T;
+    if (response.ok && options.method === "DELETE") throw new AccountError("unavailable", response.status);
     const data = await response.json();
+    if (data?.error === "erasure_pending" && response.status !== 503) throw new AccountError("unavailable", response.status);
     if (!response.ok) throw new AccountError(data?.error ?? "unavailable", response.status);
     return data as T;
   } catch (error) {

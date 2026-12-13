@@ -88,14 +88,28 @@ export function createApi(db: Database, auth: Identity, origins: ReadonlySet<str
       if (!header || header.length > 8192 || !/^Bearer [A-Za-z0-9_.-]+$/i.test(header)) throw new Problem(401, "unauthorized");
       const token = header.slice(7);
       rateLimit(token);
-      const { owner, signedInAt, verified } = await auth.verify(token);
+      const deleting = route === "DELETE /v1/me";
+      const { owner, signedInAt, verified, missing } = await auth.verify(token, deleting ? "erase" : undefined);
+      if (missing && !deleting) throw new Problem(401, "unauthorized");
       if (route === "GET /v1/me") return json(await data.read(owner));
       if (route === "POST /v1/sync") return json(await data.sync(owner, await body(request, syncBody)));
-      if (route === "DELETE /v1/me") {
-        if (Math.floor(Date.now() / 1000) - signedInAt > 300) throw new Problem(401, "reauthenticate");
-        await data.erase(owner);
-        await auth.erase(token);
-        await data.confirmErasure(owner);
+      if (deleting) {
+        const expires = signedInAt + 300;
+        if (Math.floor(Date.now() / 1000) >= expires) throw new Problem(401, "reauthenticate");
+        const proof = createHash("sha256").update(token).digest("hex");
+        if (missing) {
+          if (!await data.hasErasure(owner, proof)) throw new Problem(401, "unauthorized");
+        } else {
+          await data.erase(owner, proof, expires);
+          try {
+            await auth.erase(token);
+          } catch {
+            throw new Problem(503, "erasure_pending");
+          }
+        }
+        // The fence is already durable. This optional timestamp must never
+        // turn a completed provider deletion into a failed request.
+        await data.confirmErasure(owner).catch(() => undefined);
         return done();
       }
       if (!verified) throw new Problem(403, "verify_email");

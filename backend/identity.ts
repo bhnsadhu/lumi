@@ -3,12 +3,15 @@ import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from "jos
 import { Problem } from "./domain.ts";
 
 export type Identity = {
-  verify(token: string): Promise<{ owner: string; verified: boolean; signedInAt: number }>;
+  verify(token: string, purpose?: "erase"): Promise<{
+    owner: string; verified: boolean; signedInAt: number; missing?: true;
+  }>;
   erase(token: string): Promise<void>;
 };
 
 const keyUrl = new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
 const unauthorized = () => new Problem(401, "unauthorized");
+const missing = Symbol("explicit Firebase USER_NOT_FOUND");
 
 export function firebaseIdentity(
   project: string, key: string,
@@ -23,24 +26,26 @@ export function firebaseIdentity(
     url.searchParams.set("key", key);
     const response = await send(url, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ idToken: token }), signal: AbortSignal.timeout(5000),
+      body: JSON.stringify({ idToken: token }), signal: AbortSignal.timeout(3500),
       redirect: "error", cache: "no-store",
     });
     const data = await response.json();
     if (!response.ok) {
+      if (response.status >= 500) throw new Problem(503, "unavailable");
       const reason = data?.error?.message;
       if (reason === "CREDENTIAL_TOO_OLD_LOGIN_AGAIN") throw new Problem(401, "reauthenticate");
-      if (reason === "USER_NOT_FOUND" && action === "delete") return {};
+      if (reason === "USER_NOT_FOUND" && response.status === 400) return missing;
       if (["USER_NOT_FOUND", "INVALID_ID_TOKEN", "TOKEN_EXPIRED", "USER_DISABLED"].includes(reason)) {
         throw unauthorized();
       }
       throw new Problem(503, "unavailable");
     }
+    if (!data || typeof data !== "object" || Array.isArray(data) || data.error) throw new Problem(503, "unavailable");
     return data;
   }
 
   return {
-    async verify(token) {
+    async verify(token, purpose) {
       const { payload } = await jwtVerify(token, keys, {
         issuer, audience: project, algorithms: ["RS256"],
         requiredClaims: ["iat", "exp", "sub", "auth_time"], maxTokenAge: "1h",
@@ -58,16 +63,34 @@ export function firebaseIdentity(
         signedInAt < 1 || signedInAt > payload.iat! || provider?.sign_in_provider !== "password") throw unauthorized();
       // A signature alone outlives password changes, account deletion and
       // revocation. Ask Firebase for the current user before every operation.
-      const account = (await firebase("lookup", token)).users?.[0];
+      const owner = createHash("sha256").update(issuer + "\0" + sub).digest("hex");
+      const result = await firebase("lookup", token);
+      if (result === missing) {
+        // This is only a candidate for an existing, token-bound receipt.
+        // It never authorizes reads, writes or another provider operation.
+        if (purpose !== "erase") throw unauthorized();
+        return { owner, verified: false, signedInAt, missing: true };
+      }
+      const account = result.users?.[0];
       const validSince = Number(account?.validSince);
-      if (account?.localId !== sub || account.disabled || !Number.isSafeInteger(validSince) ||
+      if (account?.localId !== sub || account.disabled || !Number.isSafeInteger(validSince) || validSince < 1 ||
           validSince > signedInAt) throw unauthorized();
       return {
-        owner: createHash("sha256").update(issuer + "\0" + sub).digest("hex"),
+        owner,
         verified: payload.email_verified === true && account.emailVerified === true,
         signedInAt,
       };
     },
-    async erase(token) { await firebase("delete", token); },
+    async erase(token) {
+      try {
+        await firebase("delete", token);
+      } catch (error) {
+        if (error instanceof Problem && error.status !== 503) throw error;
+        // A lost response can follow a committed deletion. Only an explicit
+        // absence from Firebase resolves that uncertainty, never a bad token.
+        const outcome = await firebase("lookup", token).catch(() => undefined);
+        if (outcome !== missing) throw new Problem(503, "unavailable");
+      }
+    },
   };
 }

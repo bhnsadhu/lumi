@@ -13,6 +13,11 @@ function useAccountMessages() {
 
 type Copy = ReturnType<typeof useAccountMessages>;
 
+function ContactSupport() {
+  const label = useAccountMessages();
+  return <a className="text-button" href="mailto:sadhubhanu07@gmail.com">{label.contact}</a>;
+}
+
 function accountError(error: unknown, labels: Copy) {
   const code = error && typeof error === "object" && "code" in error ? error.code :
     error instanceof Error ? error.message : error;
@@ -45,6 +50,8 @@ function accountError(error: unknown, labels: Copy) {
       return labels.expired;
     case "verify_email":
       return labels.notVerified;
+    case "erasure_pending":
+      return labels.deletionPendingInfo;
     case "invalid":
       return labels.invalid;
     case "too_large":
@@ -314,6 +321,7 @@ function ConfirmAccountAction({ decision, close }: { decision: Decision; close: 
           <Password />
         </>}
         {error && <p className="danger" role="alert">{error}</p>}
+        {deleting && error && account.errorCode === "erasure_pending" && <ContactSupport />}
         <button className={"button " + (deleting ? "destructive" : "primary")} disabled={pending}>
           {pending ? label.busy : action}
         </button>
@@ -326,14 +334,21 @@ function ConfirmAccountAction({ decision, close }: { decision: Decision; close: 
 function SignedIn() {
   const account = useAccount();
   const label = useAccountMessages();
+  const recovering = account.errorCode === "erasure_pending";
   const [decision, choose] = useState<Decision | null>(null);
   const close = () => choose(null);
   return (
     <section className="account-panel">
-      <h2>{account.user?.emailVerified ? label.account : label.verify}</h2>
+      {recovering ? <h1>{label.deletionPending}</h1> :
+        <h2>{account.user?.emailVerified ? label.account : label.verify}</h2>}
       <strong>{account.user?.email}</strong>
-      {!account.user?.emailVerified && <Verification />}
-      <LibrarySync choose={choose} />
+      {recovering ? <>
+        <p role="alert">{label.deletionPendingInfo}</p>
+        <ContactSupport />
+      </> : <>
+        {!account.user?.emailVerified && <Verification />}
+        <LibrarySync choose={choose} />
+      </>}
       <div className="account-links">
         <button className="text-button" onClick={() => choose("signOut")}>{label.signOut}</button>
         <button className="text-button danger" onClick={() => choose("delete")}>{label.deleteAccount}</button>

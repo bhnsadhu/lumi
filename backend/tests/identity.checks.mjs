@@ -28,7 +28,7 @@ test("verifies audience, issuer, signature, time and sign-in provider before con
 test("valid signatures cannot override disabled, deleted or revoked accounts", async () => {
   const token = await sign();
   for (const record of [undefined, { ...user, localId: "other" }, { ...user, disabled: true },
-    { ...user, validSince: String(now - 10) }, { ...user, validSince: "invalid" }]) {
+    { ...user, validSince: String(now - 10) }, { ...user, validSince: "invalid" }, { ...user, validSince: null }]) {
     const auth = provider(async () => Response.json({ users: record ? [record] : [] }));
     await assert.rejects(auth.verify(token), { status: 401 });
   }
@@ -69,4 +69,40 @@ test("network failure while checking Google signing keys is recoverable, with no
     throw new TypeError("Network unavailable");
   });
   await assert.rejects(auth.verify(await sign()), { status: 503, code: "unavailable" });
+});
+
+test("only an explicit missing Firebase account can be considered for a deletion receipt", async () => {
+  const token = await sign();
+  const absent = provider(async () => Response.json({ error: { message: "USER_NOT_FOUND" } }, { status: 400 }));
+  await assert.rejects(absent.verify(token), { code: "unauthorized" });
+  const result = await absent.verify(token, "erase");
+  assert.equal(result.missing, true);
+  assert.equal(result.verified, false);
+  for (const reason of ["INVALID_ID_TOKEN", "USER_DISABLED", "TOKEN_EXPIRED"]) {
+    const auth = provider(async () => Response.json({ error: { message: reason } }, { status: 400 }));
+    await assert.rejects(auth.verify(token, "erase"), { code: "unauthorized" });
+  }
+  for (const account of [undefined, { ...user, disabled: true }, { ...user, validSince: String(now) }]) {
+    const auth = provider(async () => Response.json({ users: account ? [account] : [] }));
+    await assert.rejects(auth.verify(token, "erase"), { code: "unauthorized" });
+  }
+});
+
+test("after a lost delete response, a single explicit absence check can resolve the outcome", async () => {
+  const token = await sign();
+  for (const outcome of ["missing", "active", "unknown", "invalid", "empty", "outage"]) {
+    const paths = [];
+    const auth = provider(async (url, options) => {
+      paths.push(url.pathname);
+      assert.equal(JSON.parse(options.body).idToken, token);
+      if (url.pathname.endsWith(":delete") || outcome === "unknown") throw new Error("lost response");
+      if (outcome === "active") return Response.json({ users: [user] });
+      if (outcome === "empty") return Response.json({ users: [] });
+      return Response.json({ error: { message: outcome === "invalid" ? "INVALID_ID_TOKEN" : "USER_NOT_FOUND" } },
+        { status: outcome === "outage" ? 503 : 400 });
+    });
+    if (outcome === "missing") await auth.erase(token);
+    else await assert.rejects(auth.erase(token), { code: "unavailable" });
+    assert.deepEqual(paths, ["/v1/accounts:delete", "/v1/accounts:lookup"]);
+  }
 });

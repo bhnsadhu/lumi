@@ -56,6 +56,11 @@ export async function reauthenticate(password: string) {
 export async function identityToken(expected?: string) {
   if (!viewer || (expected && expected !== viewer.uid)) fail("unauthorized");
   if (sessionStorage.getItem("fixture-token-offline")) fail("auth/network-request-failed");
+  const count = sessionStorage.getItem("fixture-count-tokens");
+  if (count !== null) {
+    sessionStorage.setItem("fixture-count-tokens", String(Number(count) + 1));
+    return viewer.uid + "-token-" + count;
+  }
   return viewer.uid + "-token";
 }
 
