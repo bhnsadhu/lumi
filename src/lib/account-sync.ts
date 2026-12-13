@@ -120,14 +120,24 @@ export class AccountSync {
   }
 
   async sync(): Promise<void> {
-    if (this.closed || this.snapshot.status === "conflict") return;
+    if (this.closed) return;
     if (this.running) return this.running;
     this.running = this.flush().finally(() => { this.running = undefined; });
     return this.running;
   }
 
+  // The account controller checks every read for revocation or deletion.
+  // While a conflict is open, never advance the base or replay the queue.
+  private async refreshConflict(signal: AbortSignal): Promise<void> {
+    try {
+      const account = validateAccount(await this.transport.get(signal));
+      if (!this.closed) this.remote = account;
+    } catch { /* An interrupted read leaves the conflict and draft intact. */ }
+  }
+
   private async flush(): Promise<void> {
     const signal = this.controller.signal;
+    if (this.snapshot.status === "conflict") return this.refreshConflict(signal);
     try {
       if (!this.state.base || !this.state.queue.length) {
         const original = this.state.base;
@@ -176,10 +186,7 @@ export class AccountSync {
       const code = error && typeof error === "object" && "code" in error ? String(error.code) : "offline";
       if (code === "conflict") {
         this.publish("conflict", code);
-        try {
-          const account = validateAccount(await this.transport.get(signal));
-          if (!this.closed) this.remote = account;
-        } catch { /* A later retry can retrieve the newer account without losing the draft. */ }
+        await this.refreshConflict(signal);
       } else {
         this.publish(code === "offline" || code === "unavailable" ? "offline" : "error", code);
       }
@@ -189,6 +196,7 @@ export class AccountSync {
   async resolve(choice: "cloud" | "device"): Promise<void> {
     if (this.closed) return;
     await this.running;
+    if (this.closed) return;
     const account = validateAccount(await this.transport.get(this.controller.signal));
     if (this.closed) return;
     this.remote = account;

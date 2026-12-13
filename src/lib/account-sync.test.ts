@@ -146,6 +146,61 @@ describe("account library synchronization", () => {
     expect(sync.getSnapshot().pendingCount).toBe(0);
   });
 
+  it("rechecks a persisted conflict on launch and resume without sending or rewriting the draft", async () => {
+    const storage = memory();
+    const first = server();
+    const original = new AccountSync("one", first, storage);
+    await original.sync();
+    first.send.mockRejectedValueOnce(failure("conflict"));
+    original.update({ ...emptyLibrary(), notes: { arrival: "My draft" } });
+    await original.sync();
+    original.close();
+    const persisted = storage.getItem(original.key);
+
+    const remote = server(account({ ...emptyLibrary(), notes: { arrival: "Newer account note" } }, 7));
+    const resumed = new AccountSync("one", remote, storage);
+    const changed = vi.fn();
+    resumed.subscribe(changed);
+    remote.get.mockRejectedValueOnce(failure("offline"));
+    await Promise.all([resumed.sync(), resumed.sync()]);
+    expect(remote.get).toHaveBeenCalledTimes(1);
+    await resumed.sync();
+    expect(remote.get).toHaveBeenCalledTimes(2);
+    expect(remote.send).not.toHaveBeenCalled();
+    expect(changed).not.toHaveBeenCalled();
+    expect(storage.getItem(resumed.key)).toBe(persisted);
+    expect(resumed.getSnapshot()).toMatchObject({
+      status: "conflict", pendingCount: 1, library: { notes: { arrival: "My draft" } },
+    });
+    await resumed.resolve("device");
+    expect(remote.send).toHaveBeenCalledOnce();
+    expect(remote.send.mock.calls[0][0].baseRevision).toBe(7);
+    expect(resumed.getSnapshot().status).toBe("synced");
+    expect(resumed.getSnapshot().library.notes.arrival).toBe("My draft");
+  });
+
+  it("stops a queued resolution when the conflict refresh discovers account deletion", async () => {
+    const storage = memory();
+    const remote = server();
+    const sync = new AccountSync("one", remote, storage);
+    await sync.sync();
+    remote.send.mockRejectedValueOnce(failure("conflict"));
+    sync.update({ ...emptyLibrary(), notes: { arrival: "Private" } });
+    await sync.sync();
+    remote.get.mockClear().mockImplementationOnce(async () => {
+      // Mirror the account controller closing and clearing a revoked session.
+      await Promise.resolve();
+      sync.close();
+      sync.clear(true);
+      throw failure("erasure_pending");
+    });
+    await Promise.all([sync.sync(), sync.resolve("device")]);
+    await sync.sync();
+    expect(remote.get).toHaveBeenCalledOnce();
+    expect(remote.send).toHaveBeenCalledOnce();
+    expect(storage.getItem(sync.key)).toBeNull();
+  });
+
   it("does not replace the current library when a confirmed restore cannot be saved", async () => {
     const storage = memory();
     const sync = new AccountSync("one", server(), storage);
