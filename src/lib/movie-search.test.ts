@@ -153,3 +153,109 @@ describe("public catalog", () => {
     }
   });
 });
+
+describe("Wikibase item fallback", () => {
+  const id = "Q177700001";
+  const statement = (content: unknown, rank = "normal") => ({ rank, value: { type: "value", content } });
+  const item = {
+    id,
+    labels: { en: "Second Chance", es: "Segunda oportunidad" },
+    descriptions: { en: "A movie" },
+    statements: {
+      P31: [statement("Q11424")],
+      P57: [statement("Q1234567")],
+      P136: [statement("Q471839"), statement("Q188473", "deprecated")],
+      P577: [
+        statement({ time: "+1975-11-20T00:00:00Z", precision: 11 }),
+        statement({ time: "+2013-10-14T00:00:00Z", precision: 11 }, "preferred"),
+      ],
+      P2047: [statement({ amount: "+6060", unit: "http://www.wikidata.org/entity/Q11574" })],
+    },
+  };
+  const stalled = (_url: URL, { signal }: RequestInit) => new Promise<Response>((_, reject) =>
+    signal!.addEventListener("abort", () => reject(signal!.reason), { once: true }));
+  const index = () => Response.json({ results: [
+    { id: "Q42" }, { id: "Q44" }, { id: "Q46" }, { id, description: { value: "película de 2013" } },
+  ] });
+
+  it("ends a slow batch at four seconds, validates film statements and resolves multilingual labels", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(index())
+      .mockImplementationOnce(stalled)
+      .mockResolvedValueOnce(Response.json(item))
+      .mockResolvedValueOnce(Response.json({ mul: "Maria Ortiz" }));
+    vi.stubGlobal("fetch", fetch);
+    const pending = searchMovies("Segunda oportunidad", "es-MX");
+    await vi.advanceTimersByTimeAsync(3999);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    const results = await pending;
+    expect(fetch.mock.calls[1][1].signal.aborted).toBe(true);
+    expect(fetch.mock.calls[2][0].href).toBe("https://www.wikidata.org/w/rest.php/wikibase/v1/entities/items/" + id);
+    expect(fetch.mock.calls[3][0].pathname).toMatch(/Q1234567\/labels$/);
+    expect(results).toMatchObject([{
+      id: "wd-" + id, title: "Segunda oportunidad", year: 2013, runtime: 101,
+      genres: ["Sci-Fi"], director: "Maria Ortiz", description: "A movie",
+    }]);
+    expect(await searchMovies("Segunda oportunidad", "es")).toEqual(results);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("cancels both graph and item requests without starting more work", async () => {
+    vi.useFakeTimers();
+    for (const phase of ["batch", "item", "credit"]) {
+      const fetch = vi.fn().mockResolvedValueOnce(index());
+      if (phase !== "batch") fetch.mockResolvedValueOnce(new Response(null, { status: 502 }));
+      if (phase === "credit") fetch.mockResolvedValueOnce(Response.json(item));
+      fetch.mockImplementation(stalled);
+      vi.stubGlobal("fetch", fetch);
+      const controller = new AbortController();
+      const pending = searchMovies("cancel " + phase, "en", controller.signal);
+      await vi.advanceTimersByTimeAsync(0);
+      const count = { batch: 2, item: 3, credit: 4 }[phase]!;
+      expect(fetch).toHaveBeenCalledTimes(count);
+      controller.abort();
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+      expect(fetch).toHaveBeenCalledTimes(count);
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  });
+
+  it("never accepts nonfilms, redirected item IDs or deprecated film claims and stops after three", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(index())
+      .mockResolvedValueOnce(new Response(null, { status: 502 }))
+      .mockResolvedValueOnce(Response.json({ ...item, statements: { P31: [statement("Q5")] } }))
+      .mockResolvedValueOnce(Response.json(item))
+      .mockResolvedValueOnce(Response.json({ ...item, id: "Q44", statements: { P31: [statement("Q11424", "deprecated")] } }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(searchMovies("invalid fallback", "en")).rejects.toThrow("502");
+    expect(fetch).toHaveBeenCalledTimes(5);
+  });
+
+  it("keeps a verified movie if the director service is slow", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn().mockResolvedValueOnce(index())
+      .mockRejectedValueOnce(new TypeError("Unavailable"))
+      .mockResolvedValueOnce(Response.json(item))
+      .mockImplementationOnce(stalled);
+    vi.stubGlobal("fetch", fetch);
+    const pending = searchMovies("optional director", "en");
+    await vi.advanceTimersByTimeAsync(750);
+    expect(await pending).toMatchObject([{ title: "Second Chance", director: "", year: 2013 }]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("honors a graph service rate limit without opening fallback connections", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn().mockResolvedValueOnce(index())
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "10" } }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(searchMovies("limit graph", "en")).rejects.toThrow("429");
+    await expect(searchMovies("later graph", "en")).rejects.toThrow("limited");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+});

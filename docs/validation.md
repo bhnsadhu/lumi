@@ -1,0 +1,29 @@
+# Release verification
+
+The rebuilt baseline at `eef4833` passed 40 unit checks and 24 browser checks. The streaming and recent-release checkpoint at `ec3a3cf` passed 50 unit checks and 28 browser checks, followed by six focused browser checks after timeout adjustments. Browser validation ran against an isolated production build with two workers, across desktop Chrome and iPhone WebKit.
+
+The checks cover an empty first library, bookmark persistence, reaction-based ranking, comparisons and cancellation, private notes, filtering, backup replacement, malformed input, shared links, focus, 44px touch controls, 16px inputs, language switching and narrow-screen overflow. Automated accessibility checks found no serious or critical violations on the tested screens after label fixes. This is not a complete accessibility certification.
+
+The native project compiled successfully for the iOS simulator with the Filesystem and Share plugins. It launched on an iPhone 17 Pro simulator running iOS 26.5, and the rendered home screen was inspected with its status bar and bottom safe area. Signing is not required for that simulator build. Native sharing and file transfer still require a physical-device pass before TestFlight distribution.
+
+Live public catalog checks returned English, Spanish, French and Japanese title queries. Public data can be incomplete or unavailable. Local fixtures test the failure and recovery behavior independently. See [catalog verification](research/catalog.md).
+
+No retention, activation, recommendation-quality or revenue results have been measured with real users. [Business experiments](business.md) define what to learn after launch.
+
+The configured Apple developer team also produced a signed device archive and an App Store distribution export after its updated Program License Agreement was accepted by the account holder. Export success is separate from upload, processing, TestFlight distribution and App Review.
+
+## Production checks on December 13, 2026
+
+The [verification and publishing run for `ec3a3cf`](https://github.com/bhnsadhu/lumi/actions/runs/49076410149) passed. Checks against the published build used the public custom domain and a fresh WebKit browser session with an iPhone 13 viewport.
+
+- The HTTP homepage and robots file redirected to HTTPS with status 301. The [homepage](https://lumi.bhanusadhu.com/), [manifest](https://lumi.bhanusadhu.com/manifest.webmanifest), [robots file](https://lumi.bhanusadhu.com/robots.txt), [privacy page](https://lumi.bhanusadhu.com/privacy.html) and [help page](https://lumi.bhanusadhu.com/support.html) returned HTTPS 200 with `Cache-Control: max-age=600`. The manifest used `application/manifest+json` and the robots file used `text/plain`.
+- The live robots file matched the committed copy. It disallows all paths for 15 named crawlers and query strings for general crawlers. A request identifying itself as GPTBot still returned 200. Robots rules depend on crawler cooperation. The [deployment notes](deployment.md) explain the static host and firewall boundary.
+- Both information pages displayed one article at a time in English, Spanish and French. The page language and heading switched together with no horizontal overflow. The five app tabs had no repository link. The privacy page separately links the hosting provider’s privacy statement.
+- Selecting Netflix exposed its official latest collection. The first live release refresh showed the saved selection and a retry action. On a second visit both Wikidata queries returned 200 and the app showed 20 dated films in 3.39 seconds, starting with *Bad Day* on December 11. This tested [release dates and service links](streaming.md). It did not establish subscription availability.
+- A production search for *Oppenheimer* returned the 2023 Christopher Nolan film after one title search and one detail request. Both returned 200. Two searches for *Inception* reached the title endpoint but failed to return film details. Both kept local search, retry and manual entry available. A successful lookup does not guarantee continuous provider access.
+
+## Follow-up search checks
+
+Two failed detail lookups on the published build motivated a second [search path](research/catalog.md) using the public Wikibase item API. An isolated WebKit check of the updated client with live data returned *Inception* in 390 ms and *Oppenheimer* in 822 ms via the usual batch. With only the query service made unavailable in the browser, the real item endpoint returned *Inception* with a French description in 524 ms and *The Matrix* with both directors in 781 ms. These are individual observations, not latency guarantees. The updated client passed TypeScript and 55 unit tests, including external cancellation, a four-second batch deadline, a slow director lookup, invalid candidate rejection and server backoff.
+
+A separate optimized web build ran in a fresh iPhone WebKit session. With a deliberately delayed graph request, the live REST fallback opened *Inception* in 5.35 seconds from typing, including the search delay. Saving to the watchlist and reloading with all Wikimedia requests blocked preserved its 2010 release year, 148-minute runtime, director, genres and source link.
