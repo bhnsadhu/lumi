@@ -251,7 +251,13 @@ test("streaming preferences open in a phone sheet and title links are usable", a
   await expect(shortcut).toHaveAttribute("href", /^https:\/\/www\.netflix\.com\/title\/\d+/);
   await button(movie, "Close dialog").tap();
   await button(page, "New releases").tap();
+  const releasesHeading = page.getByRole("heading", { name: "New releases", level: 1 });
+  await expect(releasesHeading).toBeFocused();
+  await expect(releasesHeading).toBeInViewport();
+  await expect(page.locator(".starter")).toHaveCount(0);
   await expect(page.getByText(/Couldn’t load recent releases/)).toBeVisible();
   await checkTarget(page.getByRole("link", { name: "New on Netflix" }));
   await checkWidth(page);
+  await button(page, "Back to picks").tap();
+  await expect(button(page, "New releases")).toBeFocused();
 });

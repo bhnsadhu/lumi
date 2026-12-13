@@ -1,5 +1,5 @@
 import { RecentReleases } from "./Streaming";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, ChevronDown, Clock3, RefreshCw, Share2 } from "lucide-react";
 import { useLocale } from "../lib/i18n";
 import { getRecommendations, insertRanking } from "../lib/library";
@@ -67,6 +67,7 @@ export function Collections({ actions, view, onShare, onSearch, onRank }: {
   const { t, language, genreName } = useLocale();
   const { library } = actions;
   const [recent, setRecent] = useState(false);
+  const recentButton = useRef<HTMLButtonElement>(null);
   const [genre, setGenre] = useState("");
   const [duration, setDuration] = useState(0);
   const [sort, setSort] = useState("default");
@@ -89,10 +90,10 @@ export function Collections({ actions, view, onShare, onSearch, onRank }: {
   if (sort === "default" && view === "watchlist") filtered.reverse();
 
   if (discover && recent) {
-    return <>
-      <Starter actions={actions} />
-      <RecentReleases actions={actions} onBack={() => setRecent(false)} />
-    </>;
+    return <RecentReleases actions={actions} onBack={() => {
+      setRecent(false);
+      requestAnimationFrame(() => recentButton.current?.focus());
+    }} />;
   }
 
   function move(movie: Movie, index: number) {
@@ -106,7 +107,7 @@ export function Collections({ actions, view, onShare, onSearch, onRank }: {
           <div className="page-heading">
             <div className="title-row">
               <h2>{t(forYou && sort === "default" ? "forYou" : "picks")}</h2>
-              <button className="text-button" onClick={() => setRecent(true)}>
+              <button ref={recentButton} className="text-button" onClick={() => setRecent(true)}>
                 {t("recent")} <ArrowRight size={16} />
               </button>
             </div>

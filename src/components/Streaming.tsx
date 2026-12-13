@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
 import { useLocale } from "../lib/i18n";
 import { getRecommendations, recommendationReason, type Library, type WatchSource } from "../lib/library";
@@ -106,10 +106,15 @@ export function Reason({ movie, library }: { movie: Movie; library: Library }) {
 
 export function RecentReleases({ actions, onBack }: { actions: Actions; onBack: () => void }) {
   const { t, language } = useLocale();
+  const heading = useRef<HTMLHeadingElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [titles, setTitles] = useState<Movie[]>(recentReleaseFallback);
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    heading.current?.focus({ preventScroll: true });
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     setOffline(false);
@@ -133,7 +138,7 @@ export function RecentReleases({ actions, onBack }: { actions: Actions; onBack: 
   return (
     <section className="new-releases">
       <div className="title-row">
-        <h2>{t("recent")}</h2>
+        <h1 ref={heading} tabIndex={-1}>{t("recent")}</h1>
         <button className="text-button" onClick={onBack}><ArrowLeft size={16} />{t("backToPicks")}</button>
       </div>
       <p>{t("releaseRange")}</p>
