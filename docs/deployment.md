@@ -23,6 +23,8 @@ firebase deploy --only hosting --project lumi-ba457 --non-interactive
 
 Use the previous known-good static version in Firebase Hosting's release history if a web release fails. Reverting a website does not roll back the API, the database or installed copies of the iPhone app.
 
+To test the account-enabled release before deployment, serve the configured `dist` with `npm run preview -- --host 127.0.0.1 --port 4173`. In a second terminal, run `LUMI_TEST_ACCOUNTS=1 LUMI_BASE_URL=http://127.0.0.1:4173 npm run test:e2e -- --workers 2`. The Friends checks exercise sign-in, recovery and signup accessibility instead of the example profiles in development. No credentials are submitted. Keep the production API's origin allowlist unchanged.
+
 ## Domain verification
 
 The [advanced setup](https://firebase.google.com/docs/hosting/custom-domain) verifies the ownership TXT record and the separate certificate challenge. Leave the ownership record in place. Before moving the address record, verify the certificate and the deployed content together using the public hostname and the Hosting server. Only change records for the Lumi subdomain. Preserve the original HTTPS origin and recheck account availability after propagation.

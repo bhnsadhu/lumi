@@ -38,6 +38,8 @@ The `beta`, `store_upload` and `listing` lanes first run `npm run release:check`
 
 The checked-in English, Spanish and French descriptions are drafts for the account-enabled launch. They describe optional sync and approved friendships. Pair them only with the configured release build. Verify each claim against the final live build before using the listing lane.
 
+Run `node scripts/check-listing.mjs` to check localized text limits, keyword bytes, URLs and both screenshot sets offline. The listing lane and CI run this automatically. [App information](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/) and [version information](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/) have separate rules. Version 1.0 omits What's New. For a subsequent version, require localized release notes and update the first-version check. Prepare [review access](review-access.md) separately.
+
 If using an API key, keep the App Store Connect team API key outside the repository, for example in a private directory under `~/.config/lumi/`. Provide these environment variables locally:
 
 ```sh

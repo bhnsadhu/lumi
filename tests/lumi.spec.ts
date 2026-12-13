@@ -2,6 +2,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import type { Library } from "../src/lib/library";
 
+const configured = process.env.LUMI_TEST_ACCOUNTS === "1";
+
 function button(scope: Page | Locator, name: string) {
   // Film buttons include the year and runtime after the title when available.
   return scope.getByRole("button", { name, exact: !/^(View |I prefer )/.test(name) });
@@ -385,10 +387,20 @@ test("a real ranking link shares only public film IDs and leaves each person's l
   }
 });
 
-test("sample activity is opt-in and persists only as local preferences", async ({ page }) => {
+test(configured ? "live Friends replaces samples with sign-in and recovery" :
+  "sample activity is opt-in and persists only as local preferences", async ({ page }) => {
   await page.goto("/#friends");
   const showExamples = page.locator("details.examples > summary");
   await expect(button(page, "Maya Chen")).toHaveCount(0);
+  if (configured) {
+    await expect(showExamples).toHaveCount(0);
+    await page.getByRole("link", { name: "Sign in", exact: true }).click();
+    await button(page, "Sign in").click();
+    await expect(page.getByRole("textbox", { name: "Email" })).toHaveValue("");
+    await button(page, "Forgot password?").click();
+    await expect(button(page, "Send reset link")).toBeVisible();
+    return;
+  }
   await showExamples.click();
   await expect(page.getByText(/These profiles are fictional/)).toBeVisible();
   await expect(page.getByText("Sample activity")).toHaveCount(0);
@@ -426,9 +438,16 @@ test("all tabs and major sheets pass serious and critical accessibility checks",
     await expect(page.locator('a[aria-current="page"]:visible').first()).toHaveAttribute("href", "#" + view);
     await check(view);
   }
-  await page.locator("details.examples > summary").click();
-  await button(page, "Maya Chen").click();
-  await check("sample profile");
+  if (configured) {
+    await page.getByRole("link", { name: "Sign in", exact: true }).click();
+    await button(page, "Create account").click();
+    await expect(page.getByRole("textbox", { name: "Email" })).toHaveValue("");
+    await check("create account");
+  } else {
+    await page.locator("details.examples > summary").click();
+    await button(page, "Maya Chen").click();
+    await check("sample profile");
+  }
   await page.keyboard.press("Escape");
   await button(page, "Search movies").click();
   await check("search");

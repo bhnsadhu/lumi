@@ -13,4 +13,4 @@ Follow movie friends
 Invite someone with your friend code and approve who can follow your rankings. Compare the films you both know and save a recommendation. Your notes, watchlist, viewing history and streaming preferences stay private.
 
 Keep your library with you
-Start without an account, or create a free email account to sync your library across devices. Export a backup whenever you want. You can also share a snapshot link containing up to ten public films without sharing private notes.
+Start without an account, or use your email to create a free Lumi account and sync your library across devices. Export a backup whenever you want. You can also share a snapshot link containing up to ten public films without sharing private notes.

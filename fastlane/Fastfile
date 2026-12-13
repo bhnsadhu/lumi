@@ -121,6 +121,7 @@ platform :ios do
   desc "Upload localized listing text and iPhone screenshots without submitting for review"
   lane :listing do
     release_check
+    Dir.chdir(PROJECT_ROOT) { sh("node", "scripts/check-listing.mjs") }
     upload_to_app_store(
       api_key: apple_api,
       skip_binary_upload: true,
