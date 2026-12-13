@@ -1,3 +1,5 @@
+import { filmIndex } from "./catalog";
+
 export interface Movie {
   id: string;
   title: string;
@@ -278,7 +280,7 @@ export function isReleaseDate(date: unknown): date is string {
 
 export function getMovie(id: string | undefined): Movie | undefined {
   if (!id) return undefined;
-  return bundled.get(aliases.get(id) || id) ?? added.get(id);
+  return bundled.get(aliases.get(id) || id) ?? added.get(id) ?? filmIndex.get(id);
 }
 
 /** Both manual entries and Wikidata films need metadata in a local backup. */

@@ -193,6 +193,7 @@ test("a private note round-trips as plain text and unsaved edits can be discarde
 
 test("runtime is inclusive, genre combines with it, and sorting leaves the saved list intact", async ({ page }) => {
   const titles = ["The Social Network", "Perfect Days", "Arrival", "Dune: Part Two"];
+  await button(page, "Show more films").click();
   for (const title of titles) await save(page, title);
   await page.goto("/#watchlist");
   const cards = page.locator(".library-grid .movie-name");
@@ -607,24 +608,25 @@ test("Discover adopts live releases on return even without cache writes and keep
     await route.fulfill({ json: { results: { bindings: [row, row] } } });
   });
   const cards = page.locator(".library-grid .movie-name");
-  await expect(cards).toHaveCount(20);
+  await expect(cards).toHaveCount(36);
   await react(page, "Interstellar");
-  await expect(cards).toHaveCount(19);
+  await expect(cards).toHaveCount(36);
+  await expect(cards).not.toContainText(["Interstellar"]);
   const starters = await page.locator(".movie-trio button").allTextContents();
   expect(requests).toBe(0);
   await button(page, "New releases").click();
   await expect(button(page, "View " + release)).toBeVisible();
   await button(page, "Back to picks").click();
-  await expect(cards).toHaveCount(20);
-  await expect(cards.first()).toHaveText(release);
+  await expect(cards).toHaveCount(36);
+  await expect(cards).toContainText([release]);
   await expect(page.locator(".movie-trio button")).toHaveText(starters);
   await button(page, "View " + release).click();
   await expect(dialog(page, release)).toContainText("From the director of Interstellar, which you liked.");
   await button(page, "Close dialog").click();
   await save(page, release);
-  await expect(cards.first()).toHaveText(release);
+  await expect(cards).toContainText([release]);
   await page.reload();
-  await expect(cards).toHaveCount(19);
+  await expect(cards).toHaveCount(36);
   await expect(button(page, "View " + release)).toHaveCount(0);
   await page.goto("/#watchlist");
   await expect(button(page, "View " + release)).toBeVisible();

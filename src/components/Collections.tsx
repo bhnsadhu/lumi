@@ -1,3 +1,5 @@
+import { browseFilms, filmLanguages, indianIds, languageList } from "../lib/catalog";
+import { languageName } from "../lib/film-languages";
 import { RecentReleases } from "./Streaming";
 import { useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, ChevronDown, Clock3, RefreshCw, Share2 } from "lucide-react";
@@ -7,6 +9,8 @@ import { getMovie, movies, type Movie } from "../lib/movies";
 import { savedReleases } from "../lib/releases";
 import { Empty, lookup, meta, MovieRow, Poster, Save, type Actions } from "./Common";
 
+const catalogFilms = browseFilms(movies);
+const pageSize = 36;
 const firstSuggestions = ["la-la-land", "dune-part-two", "parasite"];
 
 function Starter({ actions }: { actions: Actions }) {
@@ -47,14 +51,15 @@ function Starter({ actions }: { actions: Actions }) {
 }
 
 function MovieCard({ movie, actions }: { movie: Movie; actions: Actions }) {
-  const { t } = useLocale();
+  const { t, language } = useLocale();
+  const subtitle = [meta(movie), languageList(movie.id, language)].filter(Boolean).join(" · ");
   return (
     <article className="movie-card">
       <button className="movie-open" onClick={() => actions.viewMovie(movie)}
-        aria-label={t("viewTitle", { movie: [movie.title, meta(movie)].filter(Boolean).join(" ") })}>
+        aria-label={t("viewTitle", { movie: [movie.title, subtitle].filter(Boolean).join(" ") })}>
         <Poster movie={movie} />
         <strong className="movie-name">{movie.title}</strong>{" "}
-        <small>{meta(movie)}</small>
+        <small>{subtitle}</small>
       </button>
       <Save movie={movie} actions={actions} />
     </article>
@@ -70,6 +75,9 @@ export function Collections({ actions, view, onShare, onSearch, onRank }: {
   const [recent, setRecent] = useState(false);
   const recentButton = useRef<HTMLButtonElement>(null);
   const [genre, setGenre] = useState("");
+  const [region, setRegion] = useState(false);
+  const [filmLanguage, setFilmLanguage] = useState("");
+  const [limit, setLimit] = useState(pageSize);
   const [duration, setDuration] = useState(0);
   const [sort, setSort] = useState("default");
   const isRanked = view === "rankings";
@@ -77,24 +85,46 @@ export function Collections({ actions, view, onShare, onSearch, onRank }: {
   // Keep the grid stable while browsing. New bookmarks stay in place for undo
   // until the next visit. Ranking a title still updates personal picks immediately.
   function candidates(fresh?: Movie[]) {
-    return discover ? discoverCatalog(library.watchlist, fresh ?? savedReleases(language)) : [];
+    return discover ? discoverCatalog(library.watchlist, fresh ?? savedReleases(language), catalogFilms) : [];
   }
   const [catalog, setCatalog] = useState(candidates);
   const forYou = library.ranked.some((id) => library.reactions[id] === "liked" && (getMovie(id)?.genres.length || getMovie(id)?.director));
-  const list = useMemo(() => discover ? getRecommendations(library, catalog)
+  const list = useMemo(() => discover ? catalog.filter(({ id }) => !library.ranked.includes(id))
     : lookup(isRanked ? library.ranked : library.watchlist), [discover, isRanked, library, catalog]);
-  const genres = [...new Set(list.flatMap((movie) => movie.genres))].sort((a, b) =>
+  const inRegion = region ? list.filter(({ id }) => indianIds.has(id)) : list;
+  const languages = [...new Set(inRegion.flatMap(({ id }) => filmLanguages(id)))].map((code) => ({
+    code, name: languageName(code, language),
+  })).sort((a, b) => a.name.localeCompare(b.name, language));
+  if (filmLanguage && !languages.some(({ code }) => code === filmLanguage)) {
+    languages.unshift({ code: filmLanguage, name: languageName(filmLanguage, language) });
+  }
+  const genres = [...new Set(inRegion.flatMap((movie) => movie.genres))].sort((a, b) =>
     genreName(a).localeCompare(genreName(b), language));
   if (genre && !genres.includes(genre)) genres.unshift(genre);
-  const filtered = list.filter((movie) => (!genre || movie.genres.includes(genre)) &&
-    (!duration || (movie.runtime > 0 && movie.runtime <= duration)));
-  if (discover && sort === "default" && library.ranked.length === 0) {
-    filtered.sort((a, b) => Number(firstSuggestions.includes(a.id)) - Number(firstSuggestions.includes(b.id)));
+  const filtered = useMemo(() => {
+    const matches = list.filter((movie) => (!region || indianIds.has(movie.id)) &&
+      (!filmLanguage || filmLanguages(movie.id).includes(filmLanguage)) &&
+      (!genre || movie.genres.includes(genre)) && (!duration || (movie.runtime > 0 && movie.runtime <= duration)));
+    if (discover && sort === "default" && forYou) return getRecommendations(library, matches);
+    if (discover && sort === "default" && library.ranked.length === 0) {
+      // Put the three films in the header at the end of page one. They
+      // remain easy to bookmark without taking up both first rows.
+      const firstPage = matches.splice(0, pageSize);
+      firstPage.sort((a, b) => Number(firstSuggestions.includes(a.id)) - Number(firstSuggestions.includes(b.id)));
+      matches.unshift(...firstPage);
+    }
+    if (sort === "title") matches.sort((a, b) => a.title.localeCompare(b.title, language));
+    if (sort === "shortest") matches.sort((a, b) => (a.runtime || Infinity) - (b.runtime || Infinity));
+    if (sort === "newest") matches.sort((a, b) => b.year - a.year);
+    if (sort === "default" && view === "watchlist") matches.reverse();
+    return matches;
+  }, [list, region, filmLanguage, genre, duration, discover, sort, forYou, library, language, view]);
+  function changeRegion(india: boolean) {
+    setRegion(india);
+    setFilmLanguage("");
+    setLimit(pageSize);
   }
-  if (sort === "title") filtered.sort((a, b) => a.title.localeCompare(b.title, language));
-  if (sort === "shortest") filtered.sort((a, b) => (a.runtime || Infinity) - (b.runtime || Infinity));
-  if (sort === "newest") filtered.sort((a, b) => b.year - a.year);
-  if (sort === "default" && view === "watchlist") filtered.reverse();
+
 
   if (discover && recent) {
     return <RecentReleases actions={actions} onBack={(fresh) => {
@@ -133,8 +163,23 @@ export function Collections({ actions, view, onShare, onSearch, onRank }: {
           {list.length > 0 && <p>{isRanked ? t("howRankingsWork") : t("savedCount", { count: list.length })}</p>}
         </div>
       )}
+      {discover && !!list.length && (
+        <div className="cinema-switch">
+          <button aria-pressed={!region} onClick={() => changeRegion(false)}>{t("allFilms")}</button>
+          <button aria-pressed={region} onClick={() => changeRegion(true)}>{t("indianCinema")}</button>
+          <small role="status">{t("filmCount", { count: filtered.length.toLocaleString(language) })}</small>
+        </div>
+      )}
       {list.length > 0 && (
-        <div className="filters" role="group" aria-label={t("filter")}>
+        <div className="filters" role="group" aria-label={t("filter")} onChange={() => setLimit(pageSize)}>
+          {!!languages.length && <label className={filmLanguage ? "filtered" : ""}>
+            <span aria-hidden="true">{filmLanguage ? languageName(filmLanguage, language) : t("language")}</span>
+            <select aria-label={t("filmLanguage")} value={filmLanguage} onChange={(event) => setFilmLanguage(event.target.value)}>
+              <option value="">{t("allLanguages")}</option>
+              {languages.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
+            </select>
+            <ChevronDown size={16} />
+          </label>}
           <label className={genre ? "filtered" : ""}>
             <span aria-hidden="true">{genre ? genreName(genre) : t("genre")}</span>
             <select aria-label={t("genre")} value={genre} onChange={(event) => setGenre(event.target.value)}>
@@ -170,7 +215,7 @@ export function Collections({ actions, view, onShare, onSearch, onRank }: {
           action={t(isRanked ? "rankMovie" : "search")} onAction={isRanked ? onRank : onSearch} />
       ) : !filtered.length ? (
         <Empty title={t("noMatches")} text={t("noMatchesTip")} action={t("clearFilters")}
-          onAction={() => { setGenre(""); setDuration(0); }} />
+          onAction={() => { setGenre(""); setDuration(0); setFilmLanguage(""); setLimit(pageSize); }} />
       ) : isRanked ? (
         <ol className="row-list rankings">
           {filtered.map((movie) => {
@@ -178,7 +223,7 @@ export function Collections({ actions, view, onShare, onSearch, onRank }: {
             const reaction = library.reactions[movie.id];
             const canMove = (offset: number) => {
               const other = library.ranked[index + offset];
-              return other && reaction === library.reactions[other] && !genre && !duration;
+              return other && reaction === library.reactions[other] && !genre && !duration && !filmLanguage;
             };
             return (
               <li className="ranking-row" key={movie.id}>
@@ -197,9 +242,11 @@ export function Collections({ actions, view, onShare, onSearch, onRank }: {
         </ol>
       ) : (
         <div className="library-grid">
-          {filtered.map((movie) => <MovieCard key={movie.id} movie={movie} actions={actions} />)}
+          {filtered.slice(0, limit).map((movie) => <MovieCard key={movie.id} movie={movie} actions={actions} />)}
         </div>
       )}
+      {!isRanked && filtered.length > limit && <button className="button secondary load-films"
+        onClick={() => setLimit(limit + pageSize)}>{t("moreFilms")}</button>}
     </>
   );
 }

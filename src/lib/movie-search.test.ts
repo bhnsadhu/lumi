@@ -161,15 +161,15 @@ describe("public catalog", () => {
 
   it("resolves shared IDs without sending manual entries or repeating known lookups", async () => {
     const fetch = vi.fn().mockResolvedValueOnce(Response.json({ results: {
-      bindings: rows("Q83495", "Matrix", [{ date: "1999" }]),
+      bindings: rows("Q100000146", "Matrix", [{ date: "1999" }]),
     } }));
     vi.stubGlobal("fetch", fetch);
-    const ids = ["interstellar", "wd-Q83495", manual, "wd-Q83495", "wd-Q42 1", "wd-Q13417189"];
+    const ids = ["interstellar", "wd-Q100000146", manual, "wd-Q100000146", "wd-Q42 1", "wd-Q13417189"];
     const first = await lookupMovies(ids, "fr");
-    expect(first.map((movie) => movie.id)).toEqual(["interstellar", "wd-Q83495"]);
-    expect(getMovie("wd-Q83495")?.title).toBe("Matrix");
+    expect(first.map((movie) => movie.id)).toEqual(["interstellar", "wd-Q100000146"]);
+    expect(getMovie("wd-Q100000146")?.title).toBe("Matrix");
     const query = fetch.mock.calls[0][0].searchParams.get("query");
-    expect(query).toContain("VALUES ?film { wd:Q83495 }");
+    expect(query).toContain("VALUES ?film { wd:Q100000146 }");
     expect(query).toContain('"fr,en,mul"');
     expect(await lookupMovies(ids, "fr")).toEqual(first);
     expect(fetch).toHaveBeenCalledTimes(1);

@@ -1,4 +1,6 @@
-import { languageName, normalizeSearch as normalize, remoteLanguages } from "../lib/film-languages";
+import { getArt } from "../lib/artwork";
+import { normalizeSearch as normalize } from "../lib/film-languages";
+import { filmIndex, languageList, matchFilms } from "../lib/catalog";
 import { Reason, WatchOptions } from "./Streaming";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bookmark, Check, ChevronRight, ExternalLink, Globe, ListOrdered, Plus, Search, X } from "lucide-react";
@@ -30,7 +32,7 @@ export function SearchMovies({ library, forRanking, query, onQuery, onPick, onMa
   const [online, setOnline] = useState<SearchState>();
   const [request, setRequest] = useState<{ term: string; language: string }>();
   const term = query.trim();
-  const normalized = normalize(query);
+  const [limit, setLimit] = useState(24);
   const canSearch = onlineSearchEnabled && term.length >= 2;
   const remote = request && request.term === term && request.language === language;
   useEffect(() => {
@@ -50,23 +52,29 @@ export function SearchMovies({ library, forRanking, query, onQuery, onPick, onMa
   const result = remote && online?.query === term && online.language === language ? online : undefined;
   // Reuse public records from New releases without a network request or a search history.
   const recent = useMemo(() => savedReleases(language), [language]);
-  const local = lookup([...new Set([...movies.map((movie) => movie.id), ...library.ranked,
-    ...library.watchlist, ...Object.keys(library.notes)])]);
-  const localIds = new Set(local.map(({ id }) => id));
-  for (const movie of recent) if (!localIds.has(movie.id)) local.push(movie);
-  const matching = local.filter((movie) =>
-    normalize([movie.title, movie.director, movie.year, ...movie.genres.map(genreName)].join(" ")).includes(normalized));
-  const shown = [...matching];
+  const local = useMemo(() => {
+    const items = new Map<string, Movie>();
+    for (const movie of [...movies, ...lookup([...library.ranked, ...library.watchlist, ...Object.keys(library.notes)]),
+      ...recent, ...filmIndex.values()]) {
+      if (!items.has(movie.id)) items.set(movie.id, movie);
+    }
+    return [...items.values()];
+  }, [library, recent]);
+  const matching = useMemo(() => matchFilms(local, query, language, genreName), [local, query, language, genreName]);
+  const shown = matching.slice(0, limit);
+  const matchedIds = new Set(matching.map(({ id }) => id));
   for (const candidate of result?.results || []) {
-    if (!shown.some((movie) => movie.id === candidate.id ||
+    if (!matchedIds.has(candidate.id) && !shown.some((movie) => movie.id === candidate.id ||
       (normalize(movie.title) === normalize(candidate.title) && movie.year === candidate.year))) {
       shown.push(candidate);
     }
   }
+  const total = shown.length + Math.max(0, matching.length - limit);
   const loading = remote && !result;
   function change(value: string) {
     setRequest(undefined);
     setOnline(undefined);
+    setLimit(24);
     onQuery(value);
   }
   return (
@@ -97,7 +105,7 @@ export function SearchMovies({ library, forRanking, query, onQuery, onPick, onMa
       <div className="search-feedback" role="status">
         {loading ? t("searching") : result?.error ? t("searchUnavailable") :
           !term ? t(forRanking ? "rankHint" : "searchHint") :
-            shown.length ? t("searchResults") + " (" + shown.length + ")" :
+            shown.length ? t("searchResults") + " (" + total + ")" :
               result ? t("noSearchResults", { query: term }) : t("noLocalResults")}
       </div>
       <button className="text-button manual-link" onClick={onManual}>
@@ -105,13 +113,16 @@ export function SearchMovies({ library, forRanking, query, onQuery, onPick, onMa
       </button>
       <div className="row-list">
         {shown.map((movie) => (
-          <MovieRow key={movie.id} movie={movie} subtitle={[movie.year, movie.director].filter(Boolean).join(" · ")}
+          <MovieRow key={movie.id} movie={movie} subtitle={[movie.year, languageList(movie.id, language), movie.director].filter(Boolean).join(" · ")}
             onOpen={() => onPick(registerMovie(movie))}>
             {library.ranked.includes(movie.id) ? <small>{t("ranked")}</small>
               : library.watchlist.includes(movie.id) ? <Bookmark size={19} /> : <ChevronRight size={18} />}
           </MovieRow>
         ))}
       </div>
+      {matching.length > limit && <button className="button secondary load-films" onClick={() => setLimit(limit + 24)}>
+        {t("moreResults")}
+      </button>}
       {!shown.length && !loading && <button className="button secondary" onClick={() => change("")}>
         {t("clearSearch")}
       </button>}
@@ -177,7 +188,8 @@ export function MovieDetail({ movie, actions, onBack, onRemove, note, onChangeNo
   const saved = library.watchlist.includes(movie.id);
   const description = language !== "en" ? synopses[language][movie.id] ?? movie.description : movie.description;
   const reaction = library.reactions[movie.id];
-  const languages = remoteLanguages(movie.id);
+  const languages = languageList(movie.id, language);
+  const art = getArt(movie.id);
   return (
     <SheetBody title={movie.title} onBack={onBack}>
       <div className="film-detail">
@@ -186,7 +198,7 @@ export function MovieDetail({ movie, actions, onBack, onRemove, note, onChangeNo
           <strong>{meta(movie)}</strong>
           {movie.director && <p>{movie.director}</p>}
           {movie.genres.length > 0 && <p>{movie.genres.map(genreName).join(" · ")}</p>}
-          {languages.length > 0 && <p>{languages.map((code) => languageName(code, language)).join(" · ")}</p>}
+          {languages && <p>{languages}</p>}
           {index >= 0 && <strong className="personal-rank">{t("yourRank", { number: index + 1 })}
             {reaction && " · " + t(reaction)}</strong>}
           {movie.source && <a className="text-button" target="_blank" rel="noreferrer" href={movie.source}>
@@ -194,6 +206,15 @@ export function MovieDetail({ movie, actions, onBack, onRemove, note, onChangeNo
           </a>}
         </div>
       </div>
+      {art && <details className="art-credit">
+        <summary>{t("seePoster")}</summary>
+        <img alt={movie.title} src={art.src} />
+        <small>
+          <a href={art.source} target="_blank" rel="noreferrer">{art.credit}</a>
+          {" · "}<a href={art.licenseURL} target="_blank" rel="noreferrer">{art.license}</a>
+          {" · "}{t("resized")}
+        </small>
+      </details>}
       <div className="detail-actions">
         <button className="button primary" onClick={() => actions.rank(movie)}>
           <ListOrdered size={19} /> {t(index >= 0 ? "rerank" : "seen")}

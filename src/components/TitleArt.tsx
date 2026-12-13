@@ -1,3 +1,5 @@
+import { getArt, illustratedCell } from "../lib/artwork";
+import indiaAtlas from "../art/indian-cinema.jpg";
 import { memo, useId, type ReactNode } from "react";
 import type { Movie } from "../lib/movies";
 
@@ -329,6 +331,17 @@ function catalogCover(id: string, title: string): Cover {
 
 export const TitleArt = memo(function TitleArt({ movie }: { movie: Movie }) {
   const id = useId();
+  const art = getArt(movie.id);
+  if (art) return <span className="poster printed" aria-hidden="true">
+    <img src={art.src} alt="" loading="lazy" decoding="async" />
+  </span>;
+  const cell = illustratedCell(movie.id);
+  if (cell) return <span className="poster illustrated" aria-hidden="true" style={{
+    backgroundImage: `url(${indiaAtlas})`, backgroundPosition: cell,
+  }}>
+    <span className="poster-title dynamic" data-title={movie.title}
+      style={{ fontSize: movie.title.length > 16 ? "12cqi" : movie.title.length < 5 ? "26cqi" : "17cqi" }} />
+  </span>;
   const starter = Object.hasOwn(covers, movie.id);
   const cover = starter ? covers[movie.id] : catalogCover(movie.id, movie.title);
   return <span className="poster" aria-hidden="true" style={{ backgroundColor: cover.base, color: cover.ink }}>

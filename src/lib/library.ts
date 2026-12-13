@@ -268,9 +268,9 @@ export function recommendationReason(library: Library, movie: Movie) {
 }
 
 /** Take one set of unsaved candidates per Discover visit. Starter metadata wins ties. */
-export function discoverCatalog(watchlist: string[], releases: Movie[]): Movie[] {
+export function discoverCatalog(watchlist: string[], releases: Movie[], catalog: Movie[] = movies): Movie[] {
   const seen = new Set(watchlist);
-  return [...movies, ...releases].filter(({ id }) => {
+  return [...releases.filter(({ id }) => !staticIds.has(id)), ...catalog].filter(({ id }) => {
     if (seen.has(id)) return false;
     seen.add(id);
     return true;
@@ -297,16 +297,22 @@ export function getRecommendations(library: Library, catalog: Movie[] = movies):
   const recommendations: Movie[] = [];
   const selectedGenres = new Map<string, number>();
 
-  while (remaining.length > 0) {
+  // Diversify the first screenfuls. A greedy pass over the entire expanded
+  // catalog would rescore millions of pairs on every watchlist change.
+  function score(movie: Movie) {
+    return 1.5 * (directors.get(movie.director) || 0) + movie.genres.reduce((sum, genre) => {
+      const preference = 1 + (genres.get(genre) ?? 0);
+      return sum + preference / (1 + (selectedGenres.get(genre) ?? 0) * 0.5);
+    }, 0) / Math.max(1, movie.genres.length);
+  }
+
+  while (remaining.length > 0 && recommendations.length < 24) {
     let bestIndex = 0;
     let bestScore = -Infinity;
     remaining.forEach((movie, index) => {
-      const score = 1.5 * (directors.get(movie.director) || 0) + movie.genres.reduce((sum, genre) => {
-        const preference = 1 + (genres.get(genre) ?? 0);
-        return sum + preference / (1 + (selectedGenres.get(genre) ?? 0) * 0.5);
-      }, 0) / Math.max(1, movie.genres.length);
-      if (score > bestScore) {
-        bestScore = score;
+      const value = score(movie);
+      if (value > bestScore) {
+        bestScore = value;
         bestIndex = index;
       }
     });
@@ -317,5 +323,7 @@ export function getRecommendations(library: Library, catalog: Movie[] = movies):
     }
   }
 
-  return recommendations;
+  const tail = remaining.map((movie) => ({ movie, score: score(movie) }));
+  tail.sort((a, b) => b.score - a.score);
+  return recommendations.concat(tail.map(({ movie }) => movie));
 }

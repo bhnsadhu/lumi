@@ -616,3 +616,45 @@ body:has(.dialog-overlay) [data-sonner-toaster] { visibility: hidden; }
   .discover .title-row h2 { font-size: 1.36rem; }
   .discover .title-row .text-button { font-size: .82rem; gap: 4px; }
 }
+
+.cinema-switch {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+  margin-top: 4px;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.cinema-switch button {
+  font-weight: 650;
+  color: var(--muted);
+  min-height: 44px;
+  font-size: .94rem;
+  border-bottom: 2px solid transparent;
+}
+.cinema-switch button[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
+.cinema-switch small { margin-left: auto; }
+.load-films { display: flex; margin: 22px auto 0; }
+@media (max-width: 579px) {
+  .filters { gap: 5px; }
+  .filters label:not(.sort) { padding: 0 23px 0 10px; }
+  .filters label:not(.sort) > svg:first-child { display: none; }
+  .filters label:not(.sort) svg { right: 6px; width: 14px; }
+  .filters label.sort { flex: none; }
+  .filters label > span { font-size: .87rem; }
+}
+@media (max-width: 359px) {
+  .cinema-switch { gap: 10px; row-gap: 2px; }
+  .filters { flex-wrap: wrap; }
+}
+
+.poster.printed { background: #181820; }
+.poster.printed img { width: 100%; height: 100%; object-fit: contain; }
+.poster.illustrated { background-color: #111524; background-size: 300% 200%; color: #fff8de; }
+.illustrated .poster-title { text-shadow: 0 1px 8px #0009; }
+.art-credit { margin-top: 10px; }
+.art-credit summary { color: var(--accent); font-weight: 600; cursor: pointer; padding: 10px 0; }
+.art-credit img { display: block; width: auto; max-width: 100%; max-height: 55dvh; margin-inline: auto; }
+.art-credit small { display: block; margin-top: 8px; }
+.art-credit a { text-decoration: underline; }
