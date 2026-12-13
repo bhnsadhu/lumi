@@ -82,6 +82,63 @@ async function signIn(page: Page) {
   await expect(page.getByText(m.synced)).toBeVisible();
 }
 
+async function signupWithDelayedEmail(page: Page, language: keyof typeof accountMessages = "en") {
+  const m = accountMessages[language];
+  await page.evaluate(() => {
+    sessionStorage.setItem("fixture-verification-hold", "1");
+    sessionStorage.setItem("fixture-verification-error", "auth/network-request-failed");
+  });
+  await button(page, m.signUp).tap();
+  await page.getByLabel(m.email, { exact: true }).fill("tester@example.invalid");
+  await page.getByLabel(m.password, { exact: true }).fill("example");
+  await button(page, m.signUp).tap();
+  await expect(page.getByText(m.sending)).toBeVisible();
+  await expect(button(page, m.resend)).toBeDisabled();
+}
+
+const verifications = (page: Page) => page.evaluate(() =>
+  JSON.parse(sessionStorage.getItem("fixture-verifications") ?? "[]"));
+
+test("a late signup email response cannot cross accounts", async ({ page }) => {
+  const m = accountMessages.en;
+  const service = await openProfile(page);
+  await signupWithDelayedEmail(page);
+  await page.route("https://account.example.invalid/v1/me", (route) => route.fulfill({
+    headers: { "Access-Control-Allow-Origin": "*" }, json: service.account,
+  }));
+  await page.evaluate(() => {
+    window.dispatchEvent(new StorageEvent("storage", {
+      key: "fixture-session",
+      newValue: JSON.stringify({ uid: "second", email: "second@example.invalid", emailVerified: false }),
+    }));
+    window.dispatchEvent(new Event("finish-verification"));
+  });
+  await expect(page.getByText("second@example.invalid")).toBeVisible();
+  await expect(page.getByText(m.verifyInfo)).toBeVisible();
+  await expect(page.getByText(m.sendFailed)).toHaveCount(0);
+  expect(await verifications(page)).toEqual(["en"]);
+});
+
+test("a throttled verification request leaves the account signed in and never retries automatically", async ({ page }) => {
+  const m = accountMessages.en;
+  await page.clock.install();
+  await openProfile(page);
+  await page.evaluate(() => sessionStorage.setItem("fixture-verification-error", "auth/too-many-requests"));
+  await button(page, m.signUp).tap();
+  await page.getByLabel(m.email, { exact: true }).fill("tester@example.invalid");
+  await page.getByLabel(m.password, { exact: true }).fill("example");
+  await button(page, m.signUp).tap();
+  await expect(page.getByRole("alert")).toContainText(m.tooMany);
+  await expect(button(page, m.resend)).toBeDisabled();
+  await expect(button(page, m.checkEmail)).toBeEnabled();
+  await page.clock.fastForward(61_000);
+  await expect(button(page, m.resend)).toBeEnabled();
+  expect(await verifications(page)).toEqual(["en"]);
+  await page.reload();
+  await expect(page.getByText(m.verifyInfo)).toBeVisible();
+  expect(await verifications(page)).toEqual(["en"]);
+});
+
 test("an invitation survives sign-in and opens the installed iPhone app only on request", async ({ page }) => {
   await openProfile(page);
   const code = "aabbccddeeff0011";
@@ -110,6 +167,34 @@ test("an invitation survives sign-in and opens the installed iPhone app only on 
 for (const [lang, text] of Object.entries({ en: english, es: spanish, fr: french })) {
   test.describe(lang + " account", () => {
     test.use({ locale: lang });
+    test("signup email failure survives navigation and an explicit resend recovers", async ({ page }) => {
+      const language = lang as keyof typeof accountMessages;
+      const m = accountMessages[language];
+      await page.clock.install();
+      await openProfile(page);
+      await signupWithDelayedEmail(page, language);
+      await page.goto("/#discover");
+      await page.evaluate(() => {
+        sessionStorage.removeItem("fixture-verification-hold");
+        sessionStorage.removeItem("fixture-verification-error");
+        window.dispatchEvent(new Event("finish-verification"));
+      });
+      await page.goto("/#profile");
+      await expect(page.getByText("tester@example.invalid")).toBeVisible();
+      await expect(page.getByRole("alert")).toHaveText(m.sendFailed);
+      await expect(page.getByText(m.signupFailed)).toHaveCount(0);
+      expect(await verifications(page)).toEqual([lang]);
+      await button(page, m.resend).tap();
+      await expect(page.getByText(m.resent)).toBeVisible();
+      await expect(page.getByRole("alert")).toHaveCount(0);
+      await expect(button(page, m.resend)).toBeDisabled();
+      await page.clock.fastForward(61_000);
+      await expect(button(page, m.resend)).toBeEnabled();
+      expect(await verifications(page)).toEqual([lang, lang]);
+      await button(page, m.checkEmail).tap();
+      await expect(button(page, m.resend)).toHaveCount(0);
+    });
+
     test("create, verify, resolve a guest import conflict, sign out and delete", async ({ page }) => {
       const m = accountMessages[lang as keyof typeof accountMessages];
       const tap = (name: string) => button(page, name).tap();
@@ -141,8 +226,9 @@ for (const [lang, text] of Object.entries({ en: english, es: spanish, fr: french
       await tap(m.hidePassword);
       await tap(m.signUp);
       await expect(page.getByText(m.synced)).toBeVisible();
-      await tap(m.resend);
       await expect(page.getByText(m.resent)).toBeVisible();
+      await expect(button(page, m.resend)).toBeDisabled();
+      expect(await verifications(page)).toEqual([lang]);
       const reads = service.reads;
       await tap(m.checkEmail);
       await expect.poll(() => service.reads).toBeGreaterThan(reads);

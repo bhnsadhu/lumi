@@ -22,6 +22,13 @@ export async function accountRequest<T>(path: string, options: RequestOptions = 
   try {
     return await send<T>(url, options, token);
   } catch (error) {
+    // On cold launch Firebase can reload the verified profile before the
+    // cached token reflects it. The social gate runs before any mutation.
+    if (error instanceof AccountError && error.status === 403 && error.code === "verify_email" &&
+      options.userId && !options.signal?.aborted &&
+      (path === "/v1/friends" || path.startsWith("/v1/friends/") || path === "/v1/reports")) {
+      return send<T>(url, options, identityToken(options.userId, true));
+    }
     // A response can be lost after Firebase has removed the account. Retry
     // only the original request with the same recently verified identity.
     if (path !== "/v1/me" || options.method !== "DELETE" || options.signal?.aborted ||

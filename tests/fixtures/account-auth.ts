@@ -31,14 +31,22 @@ export async function login(email: string, password: string, create = false) {
   if (create && password.length < 6) fail("auth/weak-password");
   if (password !== "example") fail("auth/invalid-credential");
   save({ uid: "fixture", email, emailVerified: !create });
+  return "fixture";
 }
 
 export async function passwordEmail(email: string) {
   if (email.startsWith("unknown")) fail("auth/user-not-found");
 }
 
-export async function verificationEmail() {
-  if (!viewer) fail("unauthorized");
+export async function verificationEmail(language: string, uid: string) {
+  if (!viewer || viewer.uid !== uid || viewer.emailVerified) fail("unauthorized");
+  const sent = JSON.parse(sessionStorage.getItem("fixture-verifications") ?? "[]");
+  sessionStorage.setItem("fixture-verifications", JSON.stringify([...sent, language]));
+  const error = sessionStorage.getItem("fixture-verification-error");
+  if (sessionStorage.getItem("fixture-verification-hold")) {
+    await new Promise<void>((resolve) => window.addEventListener("finish-verification", () => resolve(), { once: true }));
+  }
+  if (error) fail(error);
 }
 
 export async function refreshUser() {

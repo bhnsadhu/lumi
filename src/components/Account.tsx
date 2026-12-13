@@ -182,39 +182,46 @@ function GuestAccount() {
 function Verification() {
   const label = useAccountMessages();
   const account = useAccount();
-  const [pending, setPending] = useState<"send" | "check" | null>(null);
-  const [message, setMessage] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [unverified, setUnverified] = useState(false);
   const [error, setError] = useState("");
-  async function submit(action: "send" | "check") {
-    if (pending) return;
+  const { delivery } = account;
+  const sending = delivery?.state === "sending";
+  const failed = delivery?.state === "failed" || delivery?.state === "limited";
+  async function check() {
+    if (checking || sending) return;
     setError("");
-    setMessage("");
-    setPending(action);
+    setUnverified(false);
+    setChecking(true);
     try {
-      if (action === "send") {
-        await account.sendVerification();
-        setMessage(label.resent);
-      } else {
-        await account.refreshVerification();
-        setMessage(label.notVerified);
-      }
+      await account.refreshVerification();
+      setUnverified(true);
     } catch (error) {
       setError(accountError(error, label));
     } finally {
-      setPending(null);
+      setChecking(false);
     }
   }
   return (
     <>
-      <p>{label.verifyInfo}</p>
-      {message && <p role="status">{message}</p>}
+      {failed ? <p role="alert" className="danger">
+        {label.sendFailed} {delivery.state === "limited" && label.tooMany}
+      </p> : <p role="status">
+        {sending ? label.sending : unverified ? label.notVerified :
+          delivery?.state === "sent" ? label.resent : label.verifyInfo}
+        {delivery?.cooldown && " " + label.resendWait}
+      </p>}
       {error && <p role="alert" className="danger">{error}</p>}
       <div className="detail-actions">
-        <button className="button primary" disabled={!!pending} onClick={() => submit("check")}>
-          {pending === "check" ? label.busy : label.checkEmail}
+        <button className="button primary" disabled={checking || sending} onClick={check}>
+          {checking ? label.busy : label.checkEmail}
         </button>
-        <button className="button secondary" disabled={!!pending} onClick={() => submit("send")}>
-          {pending === "send" ? label.busy : label.resend}
+        <button className="button secondary" disabled={checking || sending || delivery?.cooldown} onClick={() => {
+          setError("");
+          setUnverified(false);
+          void account.sendVerification();
+        }}>
+          {label.resend}
         </button>
       </div>
     </>

@@ -14,6 +14,7 @@ import { forgetInvitation } from "./invitations";
 import { accountMessages } from "./account-messages";
 
 type Viewer = { uid: string; email: string; emailVerified: boolean };
+type Delivery = { uid: string; state: "sending" | "sent" | "failed" | "limited"; cooldown?: boolean };
 type Exit = "signOut" | "deleted";
 type SessionMarker = Exit | "erasure_pending";
 const exitKey = (uid: string) => "lumi-logout:" + uid;
@@ -43,6 +44,8 @@ const guestSnapshot = (): SyncSnapshot => ({
 function useAccountController() {
   const { language } = useLocale();
   const [user, setUser] = useState<Viewer | null>(null);
+  const [delivery, setDelivery] = useState<Delivery | null>(null);
+  const latestDelivery = useRef<Delivery | null>(null);
   const [ready, setReady] = useState(!accountsEnabled);
   const [snapshot, setSnapshot] = useState<SyncSnapshot>(guestSnapshot);
   const [exit, setExit] = useState<{ reason: Exit; busy: boolean } | null>(null);
@@ -50,7 +53,40 @@ function useAccountController() {
   const identity = useRef<User | null>(null);
   const alive = useRef(true);
 
+  // Signup can unmount the guest form before the email request finishes.
+  // Keep its result above the keyed application and invalidate it on sign-out.
+  function publishDelivery(next: Delivery | null) {
+    latestDelivery.current = next;
+    setDelivery(next);
+  }
+
+  async function sendVerification(uid: string) {
+    if (!alive.current || (identity.current && identity.current.uid !== uid)) return;
+    const previous = latestDelivery.current;
+    if (previous?.uid === uid && (previous.state === "sending" || previous.cooldown)) return;
+    const request: Delivery = { uid, state: "sending" };
+    publishDelivery(request);
+    let result: Delivery;
+    try {
+      await verificationEmail(language, uid);
+      result = { uid, state: "sent", cooldown: true };
+    } catch (error) {
+      const limited = !!error && typeof error === "object" && "code" in error && error.code === "auth/too-many-requests";
+      result = limited ? { uid, state: "limited", cooldown: true } : { uid, state: "failed" };
+    }
+    if (alive.current && latestDelivery.current === request) publishDelivery(result);
+  }
+
+  useEffect(() => {
+    if (!delivery?.cooldown) return;
+    const timer = window.setTimeout(() => {
+      if (latestDelivery.current === delivery) publishDelivery({ ...delivery, cooldown: false });
+    }, 60_000);
+    return () => window.clearTimeout(timer);
+  }, [delivery]);
+
   function clearAccount() {
+    publishDelivery(null);
     const previous = store.current;
     store.current = null;
     previous?.close();
@@ -97,6 +133,7 @@ function useAccountController() {
       setExit(null);
     }
     identity.current = next;
+    if (next?.emailVerified || latestDelivery.current?.uid !== next?.uid) publishDelivery(null);
     setUser(next ? { uid: next.uid, email: next.email ?? "", emailVerified: next.emailVerified } : null);
     setReady(true);
     if (!next) { setSnapshot(guestSnapshot()); return; }
@@ -236,11 +273,12 @@ function useAccountController() {
     hasGuestLibrary: !!(guest.ranked.length || guest.watchlist.length || Object.keys(guest.notes).length || guest.services?.length),
     signIn: (email: string, password: string) => login(email, password),
     createAccount: async (email: string, password: string) => {
-      await login(email, password, true);
-      await verificationEmail(language);
+      const uid = await login(email, password, true);
+      await sendVerification(uid);
     },
     resetPassword: (email: string) => passwordEmail(email, language),
-    sendVerification: () => verificationEmail(language),
+    delivery: delivery?.uid === user?.uid ? delivery : null,
+    sendVerification: () => user && !user.emailVerified ? sendVerification(user.uid) : undefined,
     refreshVerification: async () => { receiveUser(await refreshUser()); await store.current?.sync(); },
     retrySync: async () => { await store.current?.sync(); },
     importGuestLibrary: async () => {

@@ -20,17 +20,19 @@ export async function observeAccount(next: (user: User | null) => void): Promise
   return sdk.onAuthStateChanged(auth, next);
 }
 
-export async function login(email: string, password: string, create = false): Promise<void> {
+export async function login(email: string, password: string, create = false): Promise<string> {
   const [auth, sdk] = await Promise.all([authentication(), import("firebase/auth")]);
-  if (create) await sdk.createUserWithEmailAndPassword(auth, email.trim(), password);
-  else await sdk.signInWithEmailAndPassword(auth, email.trim(), password);
+  const signIn = create ? sdk.createUserWithEmailAndPassword : sdk.signInWithEmailAndPassword;
+  const credential = await signIn(auth, email.trim(), password);
+  return credential.user.uid;
 }
 
-export async function verificationEmail(language: string): Promise<void> {
+export async function verificationEmail(language: string, uid: string): Promise<void> {
   const [auth, sdk] = await Promise.all([authentication(), import("firebase/auth")]);
-  if (!auth.currentUser) throw new Error("Sign in first");
+  const user = auth.currentUser;
+  if (!user || user.uid !== uid || user.emailVerified) throw new Error("Account changed");
   auth.languageCode = language;
-  await sdk.sendEmailVerification(auth.currentUser);
+  await sdk.sendEmailVerification(user);
 }
 
 export async function passwordEmail(email: string, language: string): Promise<void> {
@@ -62,10 +64,15 @@ export async function logout(uid: string): Promise<User | null> {
   return auth.currentUser;
 }
 
-export async function identityToken(expectedUser?: string): Promise<string> {
+export async function identityToken(expectedUser?: string, forceRefresh = false): Promise<string> {
   const auth = await authentication();
-  if (!auth.currentUser || (expectedUser && auth.currentUser.uid !== expectedUser)) {
+  const user = auth.currentUser;
+  if (!user || (expectedUser && user.uid !== expectedUser)) {
     throw Object.assign(new Error("Sign in first"), { code: "unauthorized" });
   }
-  return auth.currentUser.getIdToken();
+  const token = await user.getIdToken(forceRefresh);
+  if (auth.currentUser?.uid !== user.uid) {
+    throw Object.assign(new Error("Account changed"), { code: "unauthorized" });
+  }
+  return token;
 }
