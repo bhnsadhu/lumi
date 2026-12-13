@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { emptyLibrary, hydrateLibrary, parseBackup, serializeLibrary } from "./library";
-import { lookupMovies, searchMovies } from "./movie-search";
+import { clearMovieSearchCache, fetchMovieDetails, lookupMovies, searchMovies } from "./movie-search";
 import { getMovie, isRemoteMovie, registerMovie, validateMovie } from "./movies";
+import { providerLink } from "./streaming";
 
 const manual = "custom-906005e8-5531-41d5-a6ca-b72a7a10362c";
 const film = "wd-Q25188";
@@ -15,6 +16,7 @@ function rows(id: string, label: string, values: Record<string, string>[]) {
 }
 
 afterEach(() => {
+  clearMovieSearchCache();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -60,6 +62,70 @@ describe("movie records", () => {
 });
 
 describe("public catalog", () => {
+  it("reads provider IDs from the details batch only and leaves them out of backups", async () => {
+    const property = "http://www.wikidata.org/prop/direct/";
+    const netflix = { titleProperty: property + "P1874", titleId: "80117799" };
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ results: [{ id: "Q25188" }, { id: "Q155653" }] }))
+      .mockResolvedValueOnce(Response.json({ results: { bindings: [
+        ...rows("Q25188", title, [
+          netflix, netflix,
+          { titleProperty: property + "P7299", titleId: "90" },
+          { titleProperty: property + "P7299", titleId: "91" },
+          { titleProperty: "https://example.org/P8055", titleId: "B00TU9UFTS" },
+          { film: "http://example.org/Q25188", titleProperty: property + "P7760", titleId: "54321" },
+        ]),
+        ...rows("Q155653", "Spirited Away", [netflix]),
+        ...rows("Q999999", "Unrequested", [netflix]),
+      ] } }));
+    vi.stubGlobal("fetch", fetch);
+    const [movie, starter] = await searchMovies("Inception", "en");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const query = fetch.mock.calls[1][0].searchParams.get("query");
+    for (const property of ["P1874", "P8055", "P13902", "P9586", "P6466", "P7760", "P7299"]) {
+      expect(query).toContain("wdt:" + property);
+    }
+    expect(providerLink(movie, "netflix").url).toBe("https://www.netflix.com/title/80117799");
+    expect(providerLink(movie, "mubi").kind).toBe("search");
+    expect(providerLink(movie, "prime").kind).toBe("search");
+    expect(providerLink(movie, "tubi").kind).toBe("search");
+    expect(providerLink({ ...movie, id: "wd-Q999999" }, "netflix").kind).toBe("search");
+    expect(starter.id).toBe("spirited-away");
+    expect(providerLink(starter, "netflix").url).toBe("https://www.netflix.com/title/60023642");
+    expect(JSON.stringify(movie)).not.toContain("80117799");
+    const backup = serializeLibrary({ ...emptyLibrary(), movies: [movie], ranked: [movie.id] });
+    expect(backup).not.toContain("80117799");
+    clearMovieSearchCache();
+    expect(providerLink(movie, "netflix").kind).toBe("search");
+    expect(providerLink(starter, "netflix").kind).toBe("title");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps film results but declines to guess a title ID in a truncated batch", async () => {
+    const binding = { titleProperty: "http://www.wikidata.org/prop/direct/P7299", titleId: "91" };
+    const bindings = rows("Q25188", title, Array(800).fill(binding));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ results: { bindings } })));
+    const [movie] = await fetchMovieDetails([film], "en", new AbortController().signal);
+    expect(movie.title).toBe(title);
+    expect(providerLink(movie, "mubi").kind).toBe("search");
+  });
+
+  it("prevents a late response from repopulating provider links after an account change", async () => {
+    const bindings = rows("Q25188", title, [
+      { titleProperty: "http://www.wikidata.org/prop/direct/P7299", titleId: "91" },
+    ]);
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ results: [{ id: "Q25188" }] }))
+      .mockImplementationOnce(() => {
+        clearMovieSearchCache();
+        return Promise.resolve(Response.json({ results: { bindings } }));
+      });
+    vi.stubGlobal("fetch", fetch);
+    await expect(searchMovies(title, "en")).rejects.toMatchObject({ name: "AbortError" });
+    expect(providerLink(validateMovie({ id: film, title })!, "mubi").direct).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("limits requests to the indexed candidates and preserves relevance order across the batch", async () => {
     const fetch = vi.fn()
       .mockResolvedValueOnce(Response.json({ results: [
@@ -163,6 +229,10 @@ describe("Wikibase item fallback", () => {
     descriptions: { en: "A movie" },
     statements: {
       P31: [statement("Q11424")],
+      P1874: [statement("12345678"), statement("87654321", "preferred")],
+      P7299: [statement("92"), statement("93")],
+      P8055: [statement("B00TU9UFTS", "deprecated")],
+      P7760: [statement("https://example.org")],
       P57: [statement("Q1234567")],
       P136: [statement("Q471839"), statement("Q188473", "deprecated")],
       P577: [
@@ -199,6 +269,10 @@ describe("Wikibase item fallback", () => {
       genres: ["Sci-Fi"], director: "Maria Ortiz", description: "A movie",
     }]);
     expect(await searchMovies("Segunda oportunidad", "es")).toEqual(results);
+    expect(providerLink(results[0], "netflix").url).toBe("https://www.netflix.com/title/87654321");
+    expect(providerLink(results[0], "mubi").kind).toBe("search");
+    expect(providerLink(results[0], "prime").kind).toBe("search");
+    expect(providerLink(results[0], "tubi").kind).toBe("search");
     expect(fetch).toHaveBeenCalledTimes(4);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -218,6 +292,7 @@ describe("Wikibase item fallback", () => {
       expect(fetch).toHaveBeenCalledTimes(count);
       controller.abort();
       await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+      expect(providerLink(validateMovie({ id: "wd-" + id, title })!, "netflix").direct).toBe(false);
       expect(fetch).toHaveBeenCalledTimes(count);
       expect(vi.getTimerCount()).toBe(0);
     }

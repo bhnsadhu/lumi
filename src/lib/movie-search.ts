@@ -1,13 +1,19 @@
 import { getMovie, registerMovie, validateMovie, wikidataId, type Movie } from "./movies";
+import { clearTitleIds, rememberTitleIds, titleProperties } from "./streaming";
 
 export const onlineSearchEnabled = true;
 const candidateLimit = 25;
+const bindingLimit = 800;
 const filmTypes = ["Q11424", "Q20650540", "Q24869", "Q93204", "Q506240", "Q24862", "Q12912091", "Q202866", "Q29168811"];
 const cache = new Map<string, { expires: number; movies: Movie[] }>();
+const pending = new Set<AbortController>();
 let retryAt = 0;
 
 export function clearMovieSearchCache(): void {
+  // A response from the previous session must not refill the cleared caches.
+  for (const request of pending) request.abort();
   cache.clear();
+  clearTitleIds();
 }
 
 const genreLabels: Record<string, string> = {
@@ -92,7 +98,7 @@ export async function fetchMovieDetails(
   const dated = firstDates
     ? "?film p:P577 ?publication. ?publication a wikibase:BestRank; psv:P577 ?value. ?value wikibase:timeValue ?date; wikibase:timePrecision ?precision. FILTER(?precision = 11)"
     : "?film wdt:P577 ?date.";
-  const query = `SELECT DISTINCT ?film ?type ?filmLabel ?filmDescription ?date ?runtime ?unit ?directorLabel ?genre WHERE {
+  const query = `SELECT DISTINCT ?film ?type ?filmLabel ?filmDescription ?date ?runtime ?unit ?directorLabel ?genre ?titleProperty ?titleId WHERE {
     VALUES ?film { ${values.join(" ")} }
     ?film wdt:P31 ?type.
     FILTER(?type IN (${filmTypes.map((id) => "wd:" + id).join(",")}))
@@ -100,28 +106,36 @@ export async function fetchMovieDetails(
     { ?film p:P2047 ?s. ?s a wikibase:BestRank; psv:P2047 ?d.
       ?d wikibase:quantityUnit ?unit; wikibase:quantityAmount ?runtime. } UNION
     { ?film wdt:P57 ?director. } UNION
-    { ?film wdt:P136 ?genre. }
+    { ?film wdt:P136 ?genre. } UNION
+    { VALUES ?titleProperty { ${titleProperties.map((property) => "wdt:" + property).join(" ")} }
+      ?film ?titleProperty ?titleId. }
     SERVICE wikibase:label { bd:serviceParam wikibase:language "${languages}". }
-  } LIMIT 800`;
+  } LIMIT ${bindingLimit}`;
   const endpoint = new URL("https://query.wikidata.org/sparql");
   endpoint.search = new URLSearchParams({ query, format: "json" }).toString();
   const data = await requestWikidata(endpoint, signal);
+  signal.throwIfAborted();
   const rows: Row[] = data?.results?.bindings;
   if (!Array.isArray(rows)) throw new Error("Invalid movie details");
   const matches = new Map<string, Row[]>();
   for (const row of rows) {
-    const key = "wd-" + entity(row, "film");
+    const film = /^https?:\/\/www\.wikidata\.org\/entity\/(Q[1-9]\d{0,10})$/.exec(row.film?.value ?? "");
+    if (!film) continue;
+    const key = "wd-" + film[1];
     if (!matches.has(key)) matches.set(key, []);
     matches.get(key)!.push(row);
   }
   return requested.flatMap((id) => {
-    const rows = matches.get(id) ?? [];
-    const movie = toMovie(id, rows);
+    const records = matches.get(id) ?? [];
+    const movie = toMovie(id, records);
     if (!movie) return [];
-    if (!firstDates) return [movie];
-    const releaseDate = firstDates.get(id);
-    if (!releaseDate || !rows.some((row) => row.date?.value?.slice(0, 10) === releaseDate)) return [];
-    return [{ ...movie, releaseDate }];
+    const releaseDate = firstDates?.get(id);
+    if (firstDates && (!releaseDate || !records.some((row) => row.date?.value?.slice(0, 10) === releaseDate))) return [];
+    // A truncated batch may hide a second, conflicting title ID.
+    rememberTitleIds(movie.id, (property) => rows.length >= bindingLimit ? [] : records
+      .filter((row) => row.titleProperty?.value === "http://www.wikidata.org/prop/direct/" + property)
+      .map((row) => row.titleId?.value));
+    return [releaseDate ? { ...movie, releaseDate } : movie];
   });
 }
 
@@ -204,6 +218,7 @@ async function firstFilm(ids: string[], language: string, signal: AbortSignal, s
       const name = localized(labels, language);
       if (name) names.add(name);
     }
+    rememberTitleIds(movie.id, (property) => facts(item, property));
     if (names.size !== directors.length) return movie;
     return { ...movie, director: [...names].sort().join(" & ").slice(0, 500) };
   }
@@ -215,6 +230,7 @@ async function withDeadline<T>(
 ): Promise<T> {
   signal?.throwIfAborted();
   const controller = new AbortController();
+  pending.add(controller);
   const cancel = () => controller.abort();
   const timeout = setTimeout(cancel, timeoutMs);
   signal?.addEventListener("abort", cancel, { once: true });
@@ -223,6 +239,7 @@ async function withDeadline<T>(
     controller.signal.throwIfAborted();
     return results;
   } finally {
+    pending.delete(controller);
     clearTimeout(timeout);
     signal?.removeEventListener("abort", cancel);
   }

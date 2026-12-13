@@ -1,4 +1,4 @@
-import type { Movie } from "./movies";
+import { wikidataId, type Movie } from "./movies";
 
 const services = [
   { id: "netflix", name: "Netflix", newReleasesUrl: "https://www.netflix.com/latest" },
@@ -17,7 +17,8 @@ export const providers: readonly { id: ProviderId; name: string; newReleasesUrl?
 
 // Public title identifiers from Wikidata (December 13, 2026). A listing can
 // survive the end of a license. Only the provider can confirm local access.
-const titleIds: Record<string, Partial<Record<ProviderId, string>>> = {
+type TitleIds = Partial<Record<ProviderId, string>>;
+const titleIds: Record<string, TitleIds> = {
   "aftersun": { mubi: "340287", apple: "umc.cmc.5y4yb2dmuaubbfamqzja4pjry" },
   "arrival": { netflix: "80117799", hulu: "6ec67b11-b282-4383-85ac-38c4731b40e4", mubi: "133187", apple: "umc.cmc.20sgkdxqbvucopzt913joa0gr" },
   "dune-part-two": { netflix: "81602836", mubi: "391664", apple: "umc.cmc.363aycnv6vy9qgekvew6fveb9" },
@@ -63,12 +64,46 @@ const titlePages: Partial<Record<ProviderId, string>> = {
   mubi: "https://mubi.com/films/",
 };
 
+// Accept only the title formats understood by the fixed destinations above.
+// These records live alongside the temporary catalog, never in a Movie.
+const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const titleRules = [
+  ["P1874", "netflix", /^[1-9]\d{7}$/],
+  ["P8055", "prime", /^B[A-Z0-9]{9}$/],
+  ["P13902", "disney", new RegExp("^entity-" + uuid + "$")],
+  ["P9586", "apple", /^umc\.cmc\.[a-z0-9]{22,25}$/],
+  ["P6466", "hulu", new RegExp("^" + uuid + "$")],
+  ["P7760", "tubi", /^[1-9]\d{0,8}$/],
+  ["P7299", "mubi", /^[1-9]\d{0,6}$/],
+] as const satisfies readonly (readonly [string, ProviderId, RegExp])[];
+export const titleProperties = Object.freeze(titleRules.map(([property]) => property));
+const temporaryIds = new Map<string, TitleIds>();
+
+export function clearTitleIds() {
+  temporaryIds.clear();
+}
+
+export function rememberTitleIds(film: string, values: (property: string) => unknown[]) {
+  if (typeof film !== "string" || !wikidataId.test(film)) return;
+  const ids: TitleIds = {};
+  for (const [property, provider, format] of titleRules) {
+    const candidates = new Set(values(property));
+    if (candidates.size !== 1) continue;
+    const [value] = candidates;
+    if (typeof value === "string" && format.test(value)) ids[provider] = value;
+  }
+  temporaryIds.delete(film);
+  if (!Object.keys(ids).length) return;
+  if (temporaryIds.size >= 1000) temporaryIds.delete(temporaryIds.keys().next().value!);
+  temporaryIds.set(film, ids);
+}
+
 export function providerLink(movie: Movie, provider: ProviderId): {
   url: string;
   kind: "title" | "search" | "open";
   direct: boolean;
 } {
-  const id = titleIds[movie.id]?.[provider];
+  const id = titleIds[movie.id]?.[provider] ?? temporaryIds.get(movie.id)?.[provider];
   const prefix = titlePages[provider];
   if (id && prefix) return { url: prefix + encodeURIComponent(id), direct: true, kind: "title" };
 
