@@ -1,3 +1,4 @@
+import { languageName, normalizeSearch as normalize, remoteLanguages } from "../lib/film-languages";
 import { Reason, WatchOptions } from "./Streaming";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bookmark, Check, ChevronRight, ExternalLink, Globe, ListOrdered, Plus, Search, X } from "lucide-react";
@@ -15,10 +16,6 @@ type SearchState = {
   results: Movie[];
   error?: boolean;
 };
-
-function normalize(text: string) {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
-}
 
 export function SearchMovies({ library, forRanking, query, onQuery, onPick, onManual }: {
   library: Library;
@@ -180,6 +177,7 @@ export function MovieDetail({ movie, actions, onBack, onRemove, note, onChangeNo
   const saved = library.watchlist.includes(movie.id);
   const description = language !== "en" ? synopses[language][movie.id] ?? movie.description : movie.description;
   const reaction = library.reactions[movie.id];
+  const languages = remoteLanguages(movie.id);
   return (
     <SheetBody title={movie.title} onBack={onBack}>
       <div className="film-detail">
@@ -187,7 +185,8 @@ export function MovieDetail({ movie, actions, onBack, onRemove, note, onChangeNo
         <div>
           <strong>{meta(movie)}</strong>
           {movie.director && <p>{movie.director}</p>}
-          <p>{movie.genres.map(genreName).join(" · ")}</p>
+          {movie.genres.length > 0 && <p>{movie.genres.map(genreName).join(" · ")}</p>}
+          {languages.length > 0 && <p>{languages.map((code) => languageName(code, language)).join(" · ")}</p>}
           {index >= 0 && <strong className="personal-rank">{t("yourRank", { number: index + 1 })}
             {reaction && " · " + t(reaction)}</strong>}
           {movie.source && <a className="text-button" target="_blank" rel="noreferrer" href={movie.source}>

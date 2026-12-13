@@ -1,3 +1,4 @@
+import { clearLanguageCache, rememberLanguages, searchIndex } from "./film-languages";
 import { getMovie, registerMovie, validateMovie, wikidataId, type Movie } from "./movies";
 import { clearTitleIds, rememberTitleIds, titleProperties } from "./streaming";
 
@@ -14,6 +15,7 @@ export function clearMovieSearchCache(): void {
   for (const request of pending) request.abort();
   cache.clear();
   clearTitleIds();
+  clearLanguageCache();
 }
 
 const genreLabels: Record<string, string> = {
@@ -98,7 +100,7 @@ export async function fetchMovieDetails(
   const dated = firstDates
     ? "?film p:P577 ?publication. ?publication a wikibase:BestRank; psv:P577 ?value. ?value wikibase:timeValue ?date; wikibase:timePrecision ?precision. FILTER(?precision = 11)"
     : "?film wdt:P577 ?date.";
-  const query = `SELECT DISTINCT ?film ?type ?filmLabel ?filmDescription ?date ?runtime ?unit ?directorLabel ?genre ?titleProperty ?titleId WHERE {
+  const query = `SELECT DISTINCT ?film ?type ?filmLabel ?filmDescription ?date ?runtime ?unit ?directorLabel ?genre ?languageCode ?titleProperty ?titleId WHERE {
     VALUES ?film { ${values.join(" ")} }
     ?film wdt:P31 ?type.
     FILTER(?type IN (${filmTypes.map((id) => "wd:" + id).join(",")}))
@@ -107,6 +109,7 @@ export async function fetchMovieDetails(
       ?d wikibase:quantityUnit ?unit; wikibase:quantityAmount ?runtime. } UNION
     { ?film wdt:P57 ?director. } UNION
     { ?film wdt:P136 ?genre. } UNION
+    { ?film wdt:P364/wdt:P218 ?languageCode. } UNION
     { VALUES ?titleProperty { ${titleProperties.map((property) => "wdt:" + property).join(" ")} }
       ?film ?titleProperty ?titleId. }
     SERVICE wikibase:label { bd:serviceParam wikibase:language "${languages}". }
@@ -131,6 +134,7 @@ export async function fetchMovieDetails(
     if (!movie) return [];
     const releaseDate = firstDates?.get(id);
     if (firstDates && (!releaseDate || !records.some((row) => row.date?.value?.slice(0, 10) === releaseDate))) return [];
+    rememberLanguages(movie.id, records.map((row) => row.languageCode?.value ?? ""));
     // A truncated batch may hide a second, conflicting title ID.
     rememberTitleIds(movie.id, (property) => rows.length >= bindingLimit ? [] : records
       .filter((row) => row.titleProperty?.value === "http://www.wikidata.org/prop/direct/" + property)
@@ -266,7 +270,7 @@ export async function searchMovies(query: string, locale: string, signal?: Abort
   return cachedMovieRequest(`search:${language}:${term}`, signal, async (requestSignal) => {
     const started = Date.now();
     const endpoint = new URL("https://www.wikidata.org/w/rest.php/wikibase/v1/search/items");
-    endpoint.search = new URLSearchParams({ q: term, language, limit: String(candidateLimit) }).toString();
+    endpoint.search = new URLSearchParams({ q: term, language: searchIndex(term, language), limit: String(candidateLimit) }).toString();
     const data = await requestWikidata(endpoint, requestSignal);
     if (!Array.isArray(data?.results)) throw new Error("Invalid movie search results");
     const ids = new Set<string>();
