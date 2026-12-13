@@ -1,9 +1,10 @@
 import { Reason, WatchOptions } from "./Streaming";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Bookmark, Check, ChevronRight, ExternalLink, ListOrdered, Plus, Search, X } from "lucide-react";
 import { useLocale } from "../lib/i18n";
 import { type Library } from "../lib/library";
 import { onlineSearchEnabled, searchMovies } from "../lib/movie-search";
+import { savedReleases } from "../lib/releases";
 import { genres, movies, registerMovie, type Movie } from "../lib/movies";
 import { synopses } from "../lib/synopses";
 import { lookup, meta, MovieRow, Poster, SheetBody, type Actions } from "./Common";
@@ -52,8 +53,12 @@ export function SearchMovies({ library, forRanking, query, onQuery, onPick, onMa
   }, [term, language, remote, attempt]);
 
   const result = remote && online?.query === term && online.language === language ? online : undefined;
+  // Reuse public records from New releases without a network request or a search history.
+  const recent = useMemo(() => savedReleases(language), [language]);
   const local = lookup([...new Set([...movies.map((movie) => movie.id), ...library.ranked,
     ...library.watchlist, ...Object.keys(library.notes)])]);
+  const localIds = new Set(local.map(({ id }) => id));
+  for (const movie of recent) if (!localIds.has(movie.id)) local.push(movie);
   const matching = local.filter((movie) =>
     normalize([movie.title, movie.director, movie.year, ...movie.genres.map(genreName)].join(" ")).includes(normalized));
   const shown = [...matching];

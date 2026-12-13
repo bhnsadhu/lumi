@@ -79,6 +79,31 @@ test.afterEach(({ page }) => {
   expect(browserErrors.get(page), "Unexpected WebKit errors").toEqual([]);
 });
 
+test("offline search finds current local premieres and skips expired and other-language records", async ({ page }) => {
+  await page.evaluate(() => {
+    const date = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+    localStorage.setItem("lumi-releases-v1:en", JSON.stringify([
+      ["wd-Q100000106", date(1), "Río in Spring", "Inez Ortega", 108, ["Drama"]],
+      ["wd-Q100000107", date(60), "Rio in Winter", "Inez Ortega", 106, []],
+    ]));
+    localStorage.setItem("lumi-releases-v1:es", JSON.stringify([
+      ["wd-Q100000108", date(1), "Río en verano", "", 100, []],
+    ]));
+  });
+  await page.reload();
+  await button(page.getByRole("banner"), "Search movies").tap();
+  const search = await checkSheet(page, "Search movies");
+  await search.getByRole("textbox").fill("rio in");
+  await expect(search.getByText(/Online search is unavailable/)).toBeVisible();
+  await search.getByRole("textbox").fill("rio");
+  await expect(button(search, "View Río in Spring")).toHaveCount(1);
+  await expect(button(search, "View Rio in Winter")).toHaveCount(0);
+  await expect(button(search, "View Río en verano")).toHaveCount(0);
+  await button(search, "View Río in Spring").tap();
+  const film = await checkSheet(page, "Río in Spring");
+  await expect(film).toContainText("Inez Ortega");
+});
+
 for (const viewport of [
   { width: 320, height: 568 },
   { width: 390, height: 844 },
