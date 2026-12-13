@@ -2,7 +2,7 @@
 
 ## Current local checkpoint
 
-The client passed TypeScript and 104 unit tests. The backend passed 25 tests with controlled identity responses and six client/API/PostgreSQL integration scenarios. An optimized guest build passed 31 Chrome and iPhone WebKit journeys. A separate suite passed 24 iPhone WebKit account cases with simulated identities, including signup delivery failure, sign-out failures, switching accounts, invitation retention and deletion recovery. Intermittent taps during credential-sheet motion prompted a test change that waits for animation completion. All eight additional attempts at the two affected cases passed.
+The client passed TypeScript and 104 unit tests. The backend passed 31 tests including six for the operator role and cases with controlled identity responses and six client/API/PostgreSQL integration scenarios. An optimized guest build passed 31 Chrome and iPhone WebKit journeys. A separate suite passed 24 iPhone WebKit account cases with simulated identities, including signup delivery failure, sign-out failures, switching accounts, invitation retention and deletion recovery. Intermittent taps during credential-sheet motion prompted a test change that waits for animation completion. All eight additional attempts at the two affected cases passed.
 
 The backend checks use the actual SQL schema and restricted runtime role. They cover account isolation, token claims and current account status, approval-only following, private labels, block/report behavior and recoverable deletion. The integration suite drives the real client queue through HTTP and PostgreSQL to exercise independent edits, explicit conflict recovery, atomic restore, duplicate delivery, refresh races and lost acknowledgements across relaunch.
 

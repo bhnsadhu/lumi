@@ -73,17 +73,9 @@ Provider logs and database recovery history have separate retention periods. Nev
 
 Each reporter and target pair has one queue entry. A report of abuse escalates an open spam or other report while preserving its original queue time. Repeated submissions cannot move or downgrade it. A new report after resolution reopens that entry.
 
-Before opening social access, assign a moderator, publish contact and conduct rules, set a response target and test the full report process. [Apple’s user-generated content guidance](https://developer.apple.com/app-store/review/guidelines/#user-generated-content) includes filtering, reporting, blocking and a way to contact the operator. The current design permits no public free text. A reviewer with a separate privileged connection can inspect the queue without pulling libraries.
+The owner reviews the queue and support daily with a 24-hour response target. Follow the [moderation procedure](moderation.md) using the separate, limited database role. One action closes one reviewed report. A suspension blocks sync and social access while preserving deletion. Never review reports with the app credential or copy libraries, labels or notes into a case record.
 
-```sql
-select r.created_at, r.reason, a.code as reported_code, a.ranking
-from lumi.reports r join lumi.accounts a on a.owner = r.target
-where r.resolution is null
-order by r.created_at
-limit 50;
-```
-
-Investigate the reported code using a bound query parameter. If suspension is justified, set `lumi.accounts.suspended` and resolve associated reports in one privileged transaction. Suspended accounts cannot sync, open profiles, receive requests or appear in friend lists. Record the resolution and response time without copying private notes. The queue has no automatic notifications. Confirm active monitoring and escalation before launch.
+[Apple’s user-generated content guidance](https://developer.apple.com/app-store/review/guidelines/#user-generated-content) covers filtering, reporting, blocking and contact details. Lumi allows only public movie identifiers in shared rankings. Review how external film records are filtered, especially before widening distribution.
 
 ## Configuration and checks
 
