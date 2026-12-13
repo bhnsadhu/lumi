@@ -73,12 +73,29 @@ async function checkSheet(page: Page) {
   expect(faults).toEqual([]);
 }
 
+async function openAccountSheet(page: Page, action: string) {
+  await button(page, action).tap();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  // WebKit can focus and scroll an input while its sheet is still sliding in.
+  // Wait for the actual sheet animation, including the no-motion case.
+  await dialog.evaluate(async (sheet) => {
+    await Promise.all(sheet.getAnimations().map((animation) => animation.finished));
+  });
+  return dialog;
+}
+
+async function submitCredentials(page: Page, m: typeof accountMessages.en, action: "signIn" | "signUp") {
+  const dialog = await openAccountSheet(page, m[action]);
+  await dialog.getByLabel(m.email, { exact: true }).fill("tester@example.invalid");
+  await dialog.getByLabel(m.password, { exact: true }).fill("example");
+  await dialog.getByRole("button", { name: m[action], exact: true }).tap();
+  await expect(dialog).toBeHidden();
+}
+
 async function signIn(page: Page) {
   const m = accountMessages.en;
-  await button(page, m.signIn).tap();
-  await page.getByLabel(m.email, { exact: true }).fill("tester@example.invalid");
-  await page.getByLabel(m.password, { exact: true }).fill("example");
-  await button(page, m.signIn).tap();
+  await submitCredentials(page, m, "signIn");
   await expect(page.getByText(m.synced)).toBeVisible();
 }
 
@@ -88,10 +105,7 @@ async function signupWithDelayedEmail(page: Page, language: keyof typeof account
     sessionStorage.setItem("fixture-verification-hold", "1");
     sessionStorage.setItem("fixture-verification-error", "auth/network-request-failed");
   });
-  await button(page, m.signUp).tap();
-  await page.getByLabel(m.email, { exact: true }).fill("tester@example.invalid");
-  await page.getByLabel(m.password, { exact: true }).fill("example");
-  await button(page, m.signUp).tap();
+  await submitCredentials(page, m, "signUp");
   await expect(page.getByText(m.sending)).toBeVisible();
   await expect(button(page, m.resend)).toBeDisabled();
 }
@@ -124,10 +138,7 @@ test("a throttled verification request leaves the account signed in and never re
   await page.clock.install();
   await openProfile(page);
   await page.evaluate(() => sessionStorage.setItem("fixture-verification-error", "auth/too-many-requests"));
-  await button(page, m.signUp).tap();
-  await page.getByLabel(m.email, { exact: true }).fill("tester@example.invalid");
-  await page.getByLabel(m.password, { exact: true }).fill("example");
-  await button(page, m.signUp).tap();
+  await submitCredentials(page, m, "signUp");
   await expect(page.getByRole("alert")).toContainText(m.tooMany);
   await expect(button(page, m.resend)).toBeDisabled();
   await expect(button(page, m.checkEmail)).toBeEnabled();
@@ -202,7 +213,7 @@ for (const [lang, text] of Object.entries({ en: english, es: spanish, fr: french
       await page.goto("/#discover");
       await tap(text.saveTitle.replace("{movie}", "Interstellar"));
       await page.goto("/#profile");
-      await tap(m.signIn);
+      await openAccountSheet(page, m.signIn);
       await checkSheet(page);
       const email = page.getByLabel(m.email, { exact: true });
       const password = page.getByLabel(m.password, { exact: true });
@@ -253,11 +264,8 @@ for (const [lang, text] of Object.entries({ en: english, es: spanish, fr: french
       expect(await page.evaluate((key) => localStorage.getItem(key), cache)).toBeNull();
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem("lumi-library-v1")!).watchlist))
         .toEqual(["interstellar"]);
-      await tap(m.signIn);
-      await email.fill("tester@example.invalid");
-      await password.fill("example");
-      await tap(m.signIn);
-      await tap(m.deleteAccount);
+      await submitCredentials(page, m, "signIn");
+      await openAccountSheet(page, m.deleteAccount);
       await checkSheet(page);
       if (lang === "en") {
         const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
@@ -325,7 +333,7 @@ test("successful account deletion ends the session even if local removal fails",
       remove.call(this, name);
     };
   }, cache);
-  await button(page, m.deleteAccount).tap();
+  await openAccountSheet(page, m.deleteAccount);
   await page.getByLabel(m.password, { exact: true }).fill("example");
   await button(page, m.deleteAction).tap();
   await expect(button(page, m.signIn)).toBeVisible();
@@ -345,7 +353,7 @@ for (const action of ["signOut", "deleteAccount"] as const) {
     const note = page.getByText(service.account.library.notes.arrival);
     await expect(note).toBeVisible();
     await page.evaluate(() => sessionStorage.setItem("fixture-reject-logout", "true"));
-    await button(page, m[action]).tap();
+    await openAccountSheet(page, m[action]);
     if (action === "deleteAccount") {
       await page.getByLabel(m.password, { exact: true }).fill("example");
       await button(page, m.deleteAction).tap();
@@ -394,7 +402,7 @@ test("auth changes clear only the outgoing account and keep independent guest da
         library: { ...service.account.library, notes: { arrival: "Second private note" } } },
     });
   });
-  await button(page, m.deleteAccount).tap();
+  await openAccountSheet(page, m.deleteAccount);
   await page.getByLabel(m.password, { exact: true }).fill("example");
   const sent = page.waitForRequest(request => request.method() === "DELETE");
   await button(page, m.deleteAction).tap();
@@ -500,7 +508,7 @@ test("approval unlocks a friend’s ranking, reporting flags abuse and blocking 
 
 async function requestDeletion(page: Page) {
   const m = accountMessages.en;
-  await button(page, m.deleteAccount).tap();
+  await openAccountSheet(page, m.deleteAccount);
   await page.getByLabel(m.password, { exact: true }).fill("example");
   await button(page, m.deleteAction).tap();
 }
@@ -549,7 +557,7 @@ test("an unconfirmed provider deletion stays in recovery until a fresh explicit 
   await expect(page.getByRole("navigation")).toHaveCount(0);
   expect(service.reads).toBe(reads);
   expect(attempts).toBe(2);
-  await button(page, m.deleteAccount).tap();
+  await openAccountSheet(page, m.deleteAccount);
   await page.getByLabel(m.password, { exact: true }).fill("incorrect");
   await button(page, m.deleteAction).tap();
   const dialog = page.getByRole("dialog");
