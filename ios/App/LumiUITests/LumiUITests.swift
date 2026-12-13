@@ -1,6 +1,22 @@
+import UIKit
 import XCTest
 
 final class LumiUITests: XCTestCase {
+    // WebKit can publish controls to XCTest before drawing the first frame.
+    // Check for dark content in the app, ignoring the iOS status and home bars.
+    private func isPainted(_ screenshot: XCUIScreenshot) -> Bool {
+        guard let image = screenshot.image.cgImage else { return false }
+        var pixels = [UInt8](repeating: 255, count: 20 * 40)
+        return pixels.withUnsafeMutableBytes { bytes in
+            guard let context = CGContext(data: bytes.baseAddress, width: 20, height: 40,
+                                          bitsPerComponent: 8, bytesPerRow: 20,
+                                          space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 20, height: 40))
+            return bytes[80..<720].contains { $0 < 180 }
+        }
+    }
+
     @MainActor
     func testRankSaveAndRelaunch() {
         continueAfterFailure = false
@@ -26,9 +42,15 @@ final class LumiUITests: XCTestCase {
             element.tap()
         }
 
-        func capture(_ name: String, with element: XCUIElement) {
-            XCTAssertTrue(element.waitForExistence(timeout: 7))
-            let screenshot = XCUIScreen.main.screenshot()
+        func capture(_ name: String, with element: XCUIElement, timeout: TimeInterval = 7) {
+            XCTAssertTrue(element.waitForExistence(timeout: timeout), "Missing content for \(name)")
+            var screenshot = XCUIScreen.main.screenshot()
+            let deadline = Date().addingTimeInterval(10)
+            while !isPainted(screenshot), Date() < deadline {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+                screenshot = XCUIScreen.main.screenshot()
+            }
+            XCTAssertTrue(isPainted(screenshot), "Blank screenshot for \(name)")
             let attachment = XCTAttachment(data: screenshot.pngRepresentation, uniformTypeIdentifier: "public.png")
             attachment.name = "Lumi-" + name
             attachment.lifetime = .keepAlways
@@ -43,7 +65,8 @@ final class LumiUITests: XCTestCase {
         let rankings = text("Rankings", "Ranking", "Classement")
         let close = text("Close dialog", "Cerrar ventana", "Fermer la fenêtre")
 
-        capture("01-discover", with: button(rank + "La La Land"))
+        // A cold simulator can expose WKWebView before its first document is interactive.
+        capture("01-discover", with: button(rank + "La La Land"), timeout: 30)
         tap(button(rank + "Dune: Part Two"))
         tap(web.switches[liked])
         tap(button(rank + "La La Land"))
@@ -51,11 +74,10 @@ final class LumiUITests: XCTestCase {
         capture("02-compare", with: button(prefer + "Dune: Part Two"))
         tap(button(prefer + "La La Land"))
 
-        // Scroll the suggested films above the ranking confirmation before opening one.
-        let scrollStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
-        let scrollEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.31))
-        scrollStart.press(forDuration: 0.1, thenDragTo: scrollEnd, withVelocity: .slow, thenHoldForDuration: 0.3)
-        tap(button(view + "Whiplash"))
+        // The card's midpoint can sit under the fixed tab bar. Tap its visible upper left.
+        let suggestion = button(view + "Whiplash")
+        XCTAssertTrue(suggestion.exists || suggestion.waitForExistence(timeout: 7))
+        suggestion.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.075)).tap()
         let reason = text("From the director of La La Land, which you liked.",
                           "De quien dirigió La La Land, que te gustó.",
                           "Même réalisation que La La Land, que tu as aimé.")
