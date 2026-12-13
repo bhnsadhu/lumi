@@ -267,6 +267,9 @@ const aliases = new Map([
 
 const bundled = new Map(movies.map((film) => [film.id, film]));
 const added = new Map<string, Movie>();
+export function clearRegisteredMovies(): void {
+  added.clear();
+}
 const manualId = /^custom-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 export const wikidataId = /^wd-Q[1-9]\d{0,10}$/;
 

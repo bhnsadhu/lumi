@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { languages, useLocale, type Language } from "../lib/i18n";
 import { parseBackup, serializeLibrary, type Library } from "../lib/library";
 import { lookup, MovieRow, type Actions } from "./Common";
+import { Account } from "./Account";
 
 export function Profile({ actions, onReset, onRestore }: {
   actions: Actions; onReset: () => void; onRestore: (library: Library) => void;
@@ -33,6 +34,7 @@ export function Profile({ actions, onReset, onRestore }: {
   return (
     <>
       <h1>{t("yourLibrary")}</h1>
+      <Account />
       <section className="personal">
         <a href="#rankings">{t("rankings")}<span>{library.ranked.length}</span><ChevronRight size={18} /></a>
         <a href="#watchlist">{t("watchlist")}<span>{library.watchlist.length}</span><ChevronRight size={18} /></a>

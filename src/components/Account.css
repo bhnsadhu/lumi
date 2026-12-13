@@ -1,0 +1,30 @@
+.account-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-block: 20px 10px;
+  padding-block: 18px;
+  border-block: 1px solid var(--line);
+}
+.account-panel h2 { font-size: 1.25rem; }
+.account-panel .detail-actions { margin: 6px 0 0; align-items: stretch; }
+.account-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.account-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 18px;
+  justify-content: space-between;
+}
+.account-form + .account-links { margin-top: 6px; }
+.account-panel .account-links { justify-content: flex-start; }
+.account-form .password-field > div { position: relative; margin-top: 6px; }
+.account-form .password-field input { padding-right: 50px; }
+.account-form .password-field .icon-button {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  margin-top: -22px;
+  color: var(--muted);
+  background: none;
+}

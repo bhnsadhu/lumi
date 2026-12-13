@@ -1,0 +1,117 @@
+.social-friends, .friend-gate {
+  margin-top: 20px;
+  overflow-wrap: anywhere;
+}
+.friend-gate {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 20px;
+  border-radius: 22px;
+  background: #f3f1ff;
+}
+.friend-gate .button { margin-top: 6px; }
+.friend-invite {
+  display: grid;
+  gap: 10px;
+  padding: 22px 20px;
+  border-radius: 22px;
+  background: linear-gradient(145deg, #e5f2ff, #ede5ff);
+}
+.friend-invite h2 {
+  font: 600 .94rem/1.3 var(--font-body);
+  letter-spacing: -.015em;
+}
+.friend-invite > strong, .friend-gate > strong {
+  font-size: clamp(1.25rem, 5.6vw, 1.9rem);
+  line-height: 1.15;
+  letter-spacing: -.025em;
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.friend-invite p { color: #474e66; }
+.friend-invite .secondary, .friend-invite .link { background: #fff; }
+.friend-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.friend-buttons .button { padding-inline: 16px; font-size: .9rem; }
+.friend-entry { display: grid; gap: 9px; margin-block: 24px; }
+.friend-entry label { font-weight: 600; font-size: .94rem; letter-spacing: -.02em; }
+.friend-entry > div { display: flex; gap: 9px; align-items: center; }
+.friend-entry .icon-button { color: white; background: var(--ink); width: 48px; height: 48px; border-radius: 50%; }
+.friend-entry .link { min-height: 48px; }
+.friend-group { margin-top: 26px; }
+.friend-group h2 { font-size: 1.32rem; }
+.friend-group h2 span { margin-left: 4px; font-size: 1rem; color: var(--muted); }
+.friend-group p, .friend-ranking > p { margin-top: 8px; }
+.friend-row, .friend-row > a, .friend-id {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+}
+.friend-row { justify-content: space-between; min-height: 56px; }
+.friend-row + .friend-row { margin-top: 12px; }
+.friend-row > a:not(.text-button) { flex: 1; justify-content: space-between; }
+.friend-row > a:not(.text-button) > svg { color: #666679; }
+.friend-line { padding-block: 8px; border-bottom: 1px solid var(--line); }
+.friend-line .friend-buttons { margin: 4px 0 6px; }
+.friend-id strong {
+  letter-spacing: -.005em;
+  font-size: 1rem;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: normal;
+}
+.friend-avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+.friend-avatar.tint-0 { color: #3b2bad; background: #ebe6ff; }
+.friend-avatar.tint-1 { color: #76300e; background: #ffead8; }
+.friend-avatar.tint-2 { color: #116552; background: #d8f6eb; }
+.friend-avatar.tint-3 { color: #203bac; background: #deeaff; }
+.friend-request { display: grid; justify-items: start; gap: 16px; margin-top: 18px; }
+.friend-feedback { margin-top: 18px; }
+.friend-manage { display: grid; gap: 18px; }
+.friend-menu { display: grid; }
+.friend-menu button, .friend-manage label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 50px;
+  font-weight: 550;
+  text-align: left;
+  border-top: 1px solid var(--line);
+}
+.friend-manage fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
+.friend-manage legend { font-weight: 600; margin-bottom: 10px; padding: 0; }
+.friend-manage input[type="radio"] { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.friend-manage .detail-actions { margin: 0; }
+@media (min-width: 580px) {
+  .friend-invite { padding: 26px; }
+  .friend-invite p { max-width: 50ch; }
+  .friend-line .friend-buttons { margin-left: 50px; }
+}
+@media (max-width: 365px) {
+  .friend-invite { padding: 18px 14px; }
+  .friend-buttons .button { padding-inline: 12px; }
+  .friend-id { gap: 7px; }
+  .friend-id strong { font-size: .91rem; }
+  .friend-avatar { width: 36px; height: 36px; }
+}
+.friend-label { display: grid; min-width: 0; line-height: 1.35; gap: 2px; }
+.friend-label strong { overflow-wrap: anywhere; }
+.friend-label small { font-variant-numeric: tabular-nums; font-size: .78rem; }
+.friend-nickname { display: grid; gap: 10px; }
+.friend-nickname .friend-row { min-height: 24px; align-items: baseline; }
+.friend-nickname .friend-row small:last-child { white-space: nowrap; }

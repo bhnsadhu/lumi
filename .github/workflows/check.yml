@@ -19,11 +19,16 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm ci --prefix backend
       - run: npm run check
+      - run: npm run check --prefix backend
       - run: npm test
+      - run: npm test --prefix backend
+      - run: npm run test:interop --prefix backend
       - run: npm run build
       - run: npx playwright install --with-deps chromium webkit
       - run: npm run test:e2e
+      - run: npm run test:accounts
       - uses: actions/configure-pages@v5
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
       - uses: actions/upload-pages-artifact@v3

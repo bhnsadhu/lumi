@@ -3,7 +3,7 @@ import { Bookmark, CircleUserRound, Compass, ListOrdered, Plus, Search, Users } 
 import { Toaster, toast } from "sonner";
 import { LocaleProvider, useLocale } from "./lib/i18n";
 import {
-  emptyLibrary, hydrateLibrary, rankMovie, readLibrary, saveLibrary, unrankMovie,
+  emptyLibrary, rankMovie, unrankMovie,
   type Library, type Reaction,
 } from "./lib/library";
 import { type Movie } from "./lib/movies";
@@ -14,6 +14,7 @@ import { ManualMovie, MovieDetail, SearchMovies } from "./components/MovieSheets
 import { Profile } from "./components/Profile";
 import { ServicePicker } from "./components/Streaming";
 import { Ranking } from "./components/Ranking";
+import { AccountProvider, useAccount } from "./lib/account";
 
 const tabs = {
   discover: Compass, rankings: ListOrdered, watchlist: Bookmark, friends: Users, profile: CircleUserRound,
@@ -43,16 +44,18 @@ function Navigation({ active, mobile = false }: { active: View; mobile?: boolean
 
 function Lumi() {
   const { t, language } = useLocale();
+  const account = useAccount();
   const [hash, setHash] = useState(location.hash);
   const route = hash.slice(1).split("/")[0] as View;
   const view: View = Object.hasOwn(tabs, route) ? route : "discover";
-  const [library, setLibrary] = useState(readLibrary);
+  const { library } = account;
   const [history, setHistory] = useState<Screen[]>([]);
   const screen = history.at(-1);
   const [query, setQuery] = useState("");
   const [note, setNote] = useState("");
-  const [unsaved, setUnsaved] = useState(false);
+  const unsaved = !account.saved;
   const latest = useRef(library);
+  latest.current = library;
   const [pending, setPending] = useState<(() => void) | null>(null);
 
   function push(next: Screen) {
@@ -66,8 +69,7 @@ function Lumi() {
   }
   function update(next: Library) {
     latest.current = next;
-    setLibrary(next);
-    setUnsaved(!saveLibrary(next));
+    account.updateLibrary(next);
   }
   function saveNote() {
     if (screen?.type !== "detail") return;
@@ -102,9 +104,7 @@ function Lumi() {
     const next = rankMovie(library, movie.id, reaction, position);
     update(next);
     setHistory([]);
-    toast.success(t("rankedMessage", { movie: movie.title, number: next.ranked.indexOf(movie.id) + 1 }), {
-      action: { label: t("viewRankings"), onClick: () => { location.hash = "rankings"; } },
-    });
+    toast.success(t("rankedMessage", { movie: movie.title, number: next.ranked.indexOf(movie.id) + 1 }));
   }
   function remove(movie: Movie) {
     const next = unrankMovie(latest.current, movie.id);
@@ -182,13 +182,11 @@ function Lumi() {
   function replaceLibrary(next: Library, reset: boolean) {
     toast.dismiss();
     close();
-    if (!saveLibrary(next)) {
+    if (!account.replaceLibrary(next)) {
       toast.error(t("replaceError"));
       return;
     }
-    latest.current = hydrateLibrary(next);
-    setLibrary(latest.current);
-    setUnsaved(false);
+    latest.current = next;
     toast(t(reset ? "cleared" : "restored"));
   }
 
@@ -299,5 +297,11 @@ function Lumi() {
 }
 
 export default function App() {
-  return <LocaleProvider><Lumi /></LocaleProvider>;
+  return <LocaleProvider><AccountProvider><AccountApp /></AccountProvider></LocaleProvider>;
+}
+
+function AccountApp() {
+  const { user } = useAccount();
+  useEffect(() => { toast.dismiss(); }, [user?.uid]);
+  return <Lumi key={user?.uid ?? "guest"} />;
 }

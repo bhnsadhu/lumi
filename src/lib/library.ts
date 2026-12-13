@@ -134,10 +134,11 @@ export function parseBackup(json: string): Library {
 }
 
 /** Storage can be blocked, unavailable during rendering, or contain older data. */
-export function readLibrary(): Library {
+export function readLibrary(registerMetadata = true): Library {
   try {
     const stored = globalThis.localStorage?.getItem(LIBRARY_STORAGE_KEY);
-    return stored ? hydrateLibrary(sanitizeLibrary(JSON.parse(stored))) : emptyLibrary();
+    const library = stored ? sanitizeLibrary(JSON.parse(stored)) : emptyLibrary();
+    return registerMetadata ? hydrateLibrary(library) : library;
   } catch {
     return emptyLibrary();
   }

@@ -1,11 +1,14 @@
 import { canShareRankingLink, shareRankingLink } from "../lib/platform";
 import { useEffect, useState } from "react";
 import { Check, ChevronRight, Copy, Heart, Plus, Share2 } from "lucide-react";
-import { compareTaste, type Library } from "../lib/library";
+import { type Library } from "../lib/library";
 import { useLocale } from "../lib/i18n";
 import { lookupMovies } from "../lib/movie-search";
 import { getMovie, movies, wikidataId, type Movie } from "../lib/movies";
 import { lookup, MovieRow, Save, SheetBody, type Actions } from "./Common";
+import { SharedList } from "./SharedList";
+import { SocialFriends } from "./SocialFriends";
+import { accountsEnabled } from "../lib/account-config";
 
 const samples = [
   { id: "maya", name: "Maya Chen", initials: "MC", review: "reviewMaya", movie: "past-lives",
@@ -23,29 +26,6 @@ function toggle(list: string[], id: string) {
 
 function shareable(id: string) {
   return wikidataId.test(id) || movies.some((movie) => movie.id === id);
-}
-
-function SharedList({ actions, list }: { actions: Actions; list: Movie[] }) {
-  const { t } = useLocale();
-  const own = actions.library.ranked;
-  const ids = list.map(({ id }) => id);
-  const shared = ids.filter((id) => own.includes(id)).length;
-  const percent = compareTaste(own, ids);
-  return (
-    <>
-      <div className="comparison-summary">
-        <strong>{t("sharedCount")} · {shared}</strong>
-        <p>{percent === null ? t("needTwo") : t("agreement", { percent })}</p>
-      </div>
-      <div className="row-list">
-        {list.map((movie, index) => (
-          <MovieRow key={movie.id} position={index + 1} movie={movie} onOpen={actions.viewMovie}>
-            <Save movie={movie} actions={actions} />
-          </MovieRow>
-        ))}
-      </div>
-    </>
-  );
 }
 
 function FromLink({ actions, hash }: { actions: Actions; hash: string }) {
@@ -107,7 +87,8 @@ export function Friends({ hash, actions, onShare, onSample, onRank }: {
   return (
     <>
       <h1>{t("friends")}</h1>
-      {hash.startsWith("#friends/") && <FromLink key={hash} actions={actions} hash={hash} />}
+      <SocialFriends hash={hash} actions={actions} />
+      {hash.startsWith("#friends/") && !hash.startsWith("#friends/user/") && <FromLink key={hash} actions={actions} hash={hash} />}
       <section className="tinted compare-invite">
         <h2>{t("compareTitle")}</h2>
         <p>{t("compareHint")}</p>
@@ -115,7 +96,7 @@ export function Friends({ hash, actions, onShare, onSample, onRank }: {
           <Share2 size={18} /> {t("shareList")}
         </button> : <button className="button primary" onClick={onRank}>{t("rankMovie")}</button>}
       </section>
-      <details className="examples">
+      {!accountsEnabled && <details className="examples">
         <summary>{t("example")}</summary>
       <section className="samples">
         <h2>{t("samples")}</h2><p>{t("samplesHint")}</p>
@@ -148,7 +129,7 @@ export function Friends({ hash, actions, onShare, onSample, onRank }: {
           );
         })}
       </section>}
-      </details>
+      </details>}
     </>
   );
 }

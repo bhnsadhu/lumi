@@ -1,0 +1,56 @@
+type Viewer = { uid: string; email: string; emailVerified: boolean };
+const session = "fixture-session";
+let viewer: Viewer | null = JSON.parse(sessionStorage.getItem(session) || "null");
+const listeners = new Set<(user: Viewer | null) => void>();
+
+function fail(code: string): never {
+  throw Object.assign(new Error("Internal provider error"), { code });
+}
+
+function save(user: Viewer | null) {
+  viewer = user;
+  if (user) sessionStorage.setItem(session, JSON.stringify(user));
+  else sessionStorage.removeItem(session);
+  listeners.forEach((receive) => receive(user));
+}
+
+export async function observeAccount(receive: (user: Viewer | null) => void) {
+  listeners.add(receive);
+  receive(viewer);
+  return () => { listeners.delete(receive); };
+}
+
+export async function login(email: string, password: string, create = false) {
+  if (create && password.length < 6) fail("auth/weak-password");
+  if (password !== "example") fail("auth/invalid-credential");
+  save({ uid: "fixture", email, emailVerified: !create });
+}
+
+export async function passwordEmail(email: string) {
+  if (email.startsWith("unknown")) fail("auth/user-not-found");
+}
+
+export async function verificationEmail() {
+  if (!viewer) fail("unauthorized");
+}
+
+export async function refreshUser() {
+  if (viewer) {
+    viewer.emailVerified = true;
+    sessionStorage.setItem(session, JSON.stringify(viewer));
+  }
+  return viewer;
+}
+
+export async function reauthenticate(password: string) {
+  if (!viewer || password !== "example") fail("auth/wrong-password");
+}
+
+export async function identityToken(expected?: string) {
+  if (!viewer || (expected && expected !== viewer.uid)) fail("unauthorized");
+  return "fixture-token";
+}
+
+export async function logout() {
+  save(null);
+}

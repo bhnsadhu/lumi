@@ -1,0 +1,293 @@
+import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import type { Account, FriendAction, Friends, Report, SyncRequest } from "../backend/contracts";
+import { accountMessages } from "../src/lib/account-messages";
+import { english } from "../src/lib/messages";
+import { spanish } from "../src/lib/messages.es";
+import { french } from "../src/lib/messages.fr";
+
+type Failure = "conflict" | "invalid" | "too_large" | "offline";
+const cache = "lumi-account-v1:fixture";
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+
+async function openProfile(page: Page, failure?: Failure) {
+  const service = {
+    reads: 0, deletions: 0, writes: 0, failure,
+    account: {
+      revision: 1, profile: { code: "0123456789abcdef" },
+      library: { ranked: [], reactions: {}, watchlist: [], notes: {}, likes: [], following: [] },
+    } as Account,
+  };
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin === "http://127.0.0.1:4198") return route.continue();
+    if (url.origin !== "https://account.example.invalid") return route.abort();
+    const headers = { "Access-Control-Allow-Origin": "*" };
+    if (request.headers().authorization !== "Bearer fixture-token") {
+      return route.fulfill({ status: 401, headers, json: { error: "unauthorized" } });
+    }
+    if (url.pathname === "/v1/me" && request.method() === "DELETE") {
+      service.deletions++;
+      return route.fulfill({ status: 204, headers });
+    }
+    if (url.pathname === "/v1/me") service.reads++;
+    else if (url.pathname === "/v1/sync") {
+      service.writes++;
+      if (service.failure === "offline") return route.abort();
+      if (service.failure) {
+        const error = service.failure;
+        service.failure = undefined;
+        return route.fulfill({ status: { conflict: 409, invalid: 400, too_large: 413 }[error], headers, json: { error } });
+      }
+      const patch: SyncRequest = request.postDataJSON();
+      for (const op of patch.operations) {
+        if (op.kind === "replace") service.account.library = op.library;
+        else if (op.kind === "save" && op.saved) service.account.library.watchlist.push(op.id);
+        else throw new Error("Unexpected fixture operation " + op.kind);
+      }
+      service.account.revision++;
+    } else return route.fulfill({ status: 404, headers, json: { error: "not_found" } });
+    return route.fulfill({ json: service.account, headers });
+  });
+  await page.goto("/#profile");
+  return service;
+}
+
+async function checkSheet(page: Page) {
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toBeVisible();
+  const faults = await sheet.evaluate((dialog) => {
+    const issues: string[] = [];
+    for (const field of dialog.querySelectorAll("input:not([hidden])")) {
+      if (parseFloat(getComputedStyle(field).fontSize) < 16) issues.push("small input");
+    }
+    for (const control of dialog.querySelectorAll("button, a")) {
+      if (control.clientHeight < 44 || control.clientWidth < 44) issues.push("small target");
+    }
+    for (const region of dialog.querySelectorAll(".dialog-body, .dialog-header")) {
+      if (region.scrollWidth > region.clientWidth + 1) issues.push("horizontal overflow");
+    }
+    return issues;
+  });
+  expect(faults).toEqual([]);
+}
+
+async function signIn(page: Page) {
+  const m = accountMessages.en;
+  await button(page, m.signIn).tap();
+  await page.getByLabel(m.email, { exact: true }).fill("tester@example.invalid");
+  await page.getByLabel(m.password, { exact: true }).fill("example");
+  await button(page, m.signIn).tap();
+  await expect(page.getByText(m.synced)).toBeVisible();
+}
+
+for (const [lang, text] of Object.entries({ en: english, es: spanish, fr: french })) {
+  test.describe(lang + " account", () => {
+    test.use({ locale: lang });
+    test("create, verify, resolve a guest import conflict, sign out and delete", async ({ page }) => {
+      const m = accountMessages[lang as keyof typeof accountMessages];
+      const tap = (name: string) => button(page, name).tap();
+      const service = await openProfile(page, "conflict");
+      await page.goto("/#discover");
+      await tap(text.saveTitle.replace("{movie}", "Interstellar"));
+      await page.goto("/#profile");
+      await tap(m.signIn);
+      await checkSheet(page);
+      const email = page.getByLabel(m.email, { exact: true });
+      const password = page.getByLabel(m.password, { exact: true });
+      await email.fill("unknown@example.invalid");
+      await password.fill("wrong");
+      await tap(m.signIn);
+      await expect(page.getByRole("alert")).toHaveText(m.invalidLogin);
+      await tap(m.forgot);
+      await expect(email).toHaveValue("unknown@example.invalid");
+      await tap(m.resetAction);
+      await expect(page.getByText(m.resetSent)).toBeVisible();
+      await tap(m.signIn);
+      await tap(m.signUp);
+      await email.fill("tester@example.invalid");
+      await password.fill("short");
+      await tap(m.signUp);
+      await expect(page.getByRole("alert")).toHaveText(m.weakPassword);
+      await password.fill("example");
+      await tap(m.showPassword);
+      await expect(password).toHaveAttribute("type", "text");
+      await tap(m.hidePassword);
+      await tap(m.signUp);
+      await expect(page.getByText(m.synced)).toBeVisible();
+      await tap(m.resend);
+      await expect(page.getByText(m.resent)).toBeVisible();
+      const reads = service.reads;
+      await tap(m.checkEmail);
+      await expect.poll(() => service.reads).toBeGreaterThan(reads);
+      await expect(button(page, m.resend)).toHaveCount(0);
+      expect(service.writes).toBe(0);
+      await tap(m.importGuest);
+      await checkSheet(page);
+      expect(service.writes).toBe(0);
+      await tap(m.importGuest);
+      await tap(m.useCloud);
+      await expect(page.getByText(m.useCloudInfo)).toBeVisible();
+      await tap(text.cancel);
+      await tap(m.useLocal);
+      await tap(m.useLocal);
+      await expect(page.getByText(m.synced)).toBeVisible();
+      expect(service.account.library.watchlist).toEqual(["interstellar"]);
+      await page.reload();
+      await expect(page.getByText(m.synced)).toBeVisible();
+      await tap(m.signOut);
+      await tap(m.signOut);
+      await expect(button(page, m.signIn)).toBeVisible();
+      expect(await page.evaluate((key) => localStorage.getItem(key), cache)).toBeNull();
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem("lumi-library-v1")!).watchlist))
+        .toEqual(["interstellar"]);
+      await tap(m.signIn);
+      await email.fill("tester@example.invalid");
+      await password.fill("example");
+      await tap(m.signIn);
+      await tap(m.deleteAccount);
+      await checkSheet(page);
+      if (lang === "en") {
+        const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+        expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+      }
+      await password.fill("wrong");
+      await tap(m.deleteAction);
+      await expect(page.getByRole("alert")).toHaveText(m.invalidLogin);
+      expect(service.deletions).toBe(0);
+      await password.fill("example");
+      await tap(m.deleteAction);
+      await expect(button(page, m.signUp)).toBeVisible();
+      expect(service.deletions).toBe(1);
+      expect(await page.evaluate((key) => localStorage.getItem(key), cache)).toBeNull();
+    });
+  });
+}
+
+for (const code of ["invalid", "too_large", "offline"] as const) {
+  test("recover a queued change after " + code, async ({ page }) => {
+    const m = accountMessages.en;
+    const service = await openProfile(page, code);
+    await signIn(page);
+    await page.goto("/#discover");
+    await button(page, "Save Interstellar to watchlist").tap();
+    await page.goto("/#profile");
+    if (code === "offline") {
+      await expect(page.getByText(m.offline)).toBeVisible();
+      await button(page, m.signOut).tap();
+      await expect(page.getByText(m.unsynced)).toBeVisible();
+      await button(page, english.cancel).tap();
+      service.failure = undefined;
+      await button(page, english.retry).tap();
+    } else {
+      await expect(page.getByRole("alert")).toHaveText(code === "invalid" ? m.invalid : m.tooLarge);
+      await button(page, m.useCloud).tap();
+      await expect(page.getByText(m.useCloudInfo)).toBeVisible();
+      await button(page, english.cancel).tap();
+      expect(service.writes).toBe(1);
+      const choice = code === "too_large" ? m.useCloud : m.useLocal;
+      await button(page, choice).tap();
+      await button(page, choice).tap();
+    }
+    await expect(page.getByText(m.synced)).toBeVisible();
+    const expected = code === "too_large" ? [] : ["interstellar"];
+    expect(service.account.library.watchlist).toEqual(expected);
+    expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).library.watchlist, cache)).toEqual(expected);
+  });
+}
+
+test("successful account deletion ends the session even if local removal fails", async ({ page }) => {
+  const m = accountMessages.en;
+  const service = await openProfile(page);
+  await signIn(page);
+  await page.evaluate((key) => {
+    const remove = Storage.prototype.removeItem;
+    Storage.prototype.removeItem = function (name) {
+      if (name === key) throw new DOMException("Storage blocked", "SecurityError");
+      remove.call(this, name);
+    };
+  }, cache);
+  await button(page, m.deleteAccount).tap();
+  await page.getByLabel(m.password, { exact: true }).fill("example");
+  await button(page, m.deleteAction).tap();
+  await expect(button(page, m.signIn)).toBeVisible();
+  expect(service.deletions).toBe(1);
+  await page.reload();
+  await expect(button(page, m.signIn)).toBeVisible();
+  await expect(page.getByText("tester@example.invalid")).toHaveCount(0);
+});
+
+test("approval unlocks a friend’s ranking, reporting flags abuse and blocking ends access", async ({ page }) => {
+  const service = await openProfile(page);
+  const code = "abcd1234abcd1234";
+  const display = "ABCD 1234 ABCD 1234";
+  const friends: Friends = {
+    incoming: [code], outgoing: [], following: [], followers: [], blocked: [],
+  };
+  const changes: FriendAction[] = [];
+  const reports: Report[] = [];
+  let rankingViews = 0;
+  const tap = (label: string) => button(page, label).tap();
+  await page.route(/^https:\/\/account\.example\.invalid\/v1\/(friends|reports)/, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const headers = { "Access-Control-Allow-Origin": "*" };
+    expect(request.headers().authorization).toBe("Bearer fixture-token");
+    if (path === "/v1/reports") {
+      reports.push(request.postDataJSON());
+      return route.fulfill({ status: 204, headers });
+    }
+    if (path === "/v1/friends/" + code) {
+      rankingViews++;
+      expect(friends.following).toContain(code);
+      return route.fulfill({ json: { code, ranked: ["arrival", "whiplash"] }, headers });
+    }
+    if (request.method() === "POST") {
+      const change: FriendAction = request.postDataJSON();
+      changes.push(change);
+      if (change.action === "accept") {
+        friends.incoming = [];
+        friends.followers = [code];
+      } else if (change.action === "request") friends.outgoing = [code];
+      else if (change.action === "block") {
+        friends.following = [];
+        friends.followers = [];
+        friends.blocked = [code];
+      }
+    }
+    return route.fulfill({ json: friends, headers });
+  });
+  await signIn(page);
+  await page.goto("/#friends");
+  await tap("Accept");
+  await expect(page.getByRole("region", { name: "Followers" })).toContainText(display);
+  await page.getByLabel("Enter a friend code or link").fill(display);
+  await tap("Review invitation");
+  await tap("Send request");
+  await expect(button(page, "Cancel request")).toBeVisible();
+  expect(rankingViews).toBe(0);
+  expect(changes).toEqual([{ action: "accept", code }, { action: "request", code }]);
+  // The other account approves the request independently.
+  friends.outgoing = [];
+  friends.following = [code];
+  await tap("Refresh friends");
+  await tap("Save Arrival to watchlist");
+  await expect.poll(() => service.account.library.watchlist).toEqual(["arrival"]);
+  await tap("Manage connection · " + display);
+  await tap("Report account");
+  await expect(button(page, "Send report")).toBeDisabled();
+  await page.getByRole("radio", { name: "Spam" }).check();
+  await tap("Send report");
+  await expect(page.getByText("Report received.")).toBeVisible();
+  expect(reports).toEqual([{ code, reason: "spam" }]);
+  await tap("Manage connection · " + display);
+  await tap("Block");
+  await checkSheet(page);
+  await tap("Block");
+  await expect(button(page, "Unblock")).toBeVisible();
+  await expect(page.getByText("Their rankings")).toHaveCount(0);
+  expect(changes.at(-1)).toEqual({ action: "block", code });
+  expect(rankingViews).toBe(1);
+  expect(service.account.library.watchlist).toEqual(["arrival"]);
+});

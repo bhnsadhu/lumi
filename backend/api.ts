@@ -1,0 +1,114 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { friendBody, Problem, reportBody, syncBody } from "./domain.ts";
+import type { Identity } from "./identity.ts";
+import { store, type Database } from "./store.ts";
+
+const bodyLimit = 1280 * 1024;
+async function body<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
+  const invalid = () => new Problem(400, "invalid");
+  if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+    throw invalid();
+  }
+  const reader = request.body?.getReader();
+  if (!reader) throw invalid();
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    size += chunk.value.length;
+    if (size > bodyLimit) {
+      await reader.cancel();
+      throw new Problem(413, "too_large");
+    }
+    chunks.push(chunk.value);
+  }
+  let raw;
+  try {
+    raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+  } catch { throw invalid(); }
+  if (size > 512 * 1024 && !(Array.isArray(raw?.operations) && raw.operations.length === 1 &&
+    raw.operations[0]?.kind === "replace")) throw new Problem(413, "too_large");
+  const result = schema.safeParse(raw);
+  if (!result.success) throw invalid();
+  return result.data;
+}
+
+// A per-instance burst guard limits repeated requests before remote lookups.
+// Durable social limits and uniqueness constraints live in the database.
+function limiter() {
+  const windows = new Map<string, { until: number; count: number }>();
+  return (token: string) => {
+    const key = createHash("sha256").update(token).digest("hex");
+    const record = windows.get(key);
+    if (record && record.until > Date.now()) {
+      if (++record.count > 60) throw new Problem(429, "rate_limited");
+      return;
+    }
+    if (windows.size >= 2048) windows.delete(windows.keys().next().value!);
+    windows.set(key, { count: 1, until: Date.now() + 60_000 });
+  };
+}
+
+export function allowedOrigins(devOrigins = "") {
+  const origins = new Set(["https://lumi.bhanusadhu.com", "capacitor://localhost"]);
+  for (const origin of devOrigins.split(",").map((item) => item.trim()).filter(Boolean)) {
+    if (!/^http:\/\/(localhost|127\.0\.0\.1):(4173|4187|5173)$/.test(origin)) {
+      throw new Error("Invalid development origin");
+    }
+    origins.add(origin);
+  }
+  return origins;
+}
+
+export function createApi(db: Database, auth: Identity, origins: ReadonlySet<string>) {
+  const data = store(db);
+  const rateLimit = limiter();
+  return async function handle(request: Request): Promise<Response> {
+    const origin = request.headers.get("origin");
+    const headers = new Headers({ Vary: "Origin", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
+    const json = (value: unknown, status = 200) => Response.json(value, { status, headers });
+    const done = () => new Response(null, { status: 204, headers });
+    if (!origin || !origins.has(origin)) return json({ error: "forbidden" }, 403);
+    headers.set("Access-Control-Allow-Origin", origin);
+    if (request.method === "OPTIONS") {
+      headers.set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+      headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
+      headers.set("Access-Control-Max-Age", "600");
+      return done();
+    }
+    try {
+      const url = new URL(request.url);
+      const route = request.method + " " + url.pathname;
+      const ranking = /^GET \/v1\/friends\/([0-9a-f]{16})$/.exec(route);
+      if (url.search || (!ranking && !["GET /v1/me", "DELETE /v1/me", "POST /v1/sync",
+        "GET /v1/friends", "POST /v1/friends", "POST /v1/reports"].includes(route))) throw new Problem(404, "not_found");
+      const header = request.headers.get("authorization");
+      if (!header || header.length > 8192 || !/^Bearer [A-Za-z0-9_.-]+$/i.test(header)) throw new Problem(401, "unauthorized");
+      const token = header.slice(7);
+      rateLimit(token);
+      const { owner, signedInAt, verified } = await auth.verify(token);
+      if (route === "GET /v1/me") return json(await data.read(owner));
+      if (route === "POST /v1/sync") return json(await data.sync(owner, await body(request, syncBody)));
+      if (route === "DELETE /v1/me") {
+        if (Math.floor(Date.now() / 1000) - signedInAt > 300) throw new Problem(401, "reauthenticate");
+        await data.erase(owner);
+        await auth.erase(token);
+        await data.confirmErasure(owner);
+        return done();
+      }
+      if (!verified) throw new Problem(403, "verify_email");
+      if (ranking) return json(await data.ranking(owner, ranking[1]));
+      if (route === "POST /v1/reports") {
+        await data.report(owner, await body(request, reportBody));
+        return done();
+      }
+      const action = request.method === "POST" ? await body(request, friendBody) : undefined;
+      return json(await data.friends(owner, action));
+    } catch (error) {
+      if (error instanceof Problem) return json({ error: error.code }, error.status);
+      return json({ error: "unavailable" }, 503);
+    }
+  };
+}

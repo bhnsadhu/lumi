@@ -6,6 +6,10 @@ const filmTypes = ["Q11424", "Q20650540", "Q24869", "Q93204", "Q506240", "Q24862
 const cache = new Map<string, { expires: number; movies: Movie[] }>();
 let retryAt = 0;
 
+export function clearMovieSearchCache(): void {
+  cache.clear();
+}
+
 const genreLabels: Record<string, string> = {
   Q188473: "Action", Q319221: "Adventure", Q202866: "Animation",
   Q20650540: "Animation", Q29168811: "Animation", Q157443: "Comedy",
