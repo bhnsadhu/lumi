@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
+    "build:release": "tsc -b && node scripts/check-release.mjs --build",
     "preview": "vite preview --host 0.0.0.0",
     "check": "tsc -b",
     "test": "vitest run",
@@ -17,6 +18,7 @@
     "release:check": "node scripts/check-release.mjs",
     "licenses:check": "node scripts/build-licenses.mjs --check --dist dist",
     "ios:sync": "npm run build && cap sync ios",
+    "ios:release": "npm run build:release && cap sync ios",
     "ios:open": "cap open ios"
   },
   "dependencies": {

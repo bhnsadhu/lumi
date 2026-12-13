@@ -18,6 +18,12 @@ fastlane ios simulator
 
 Fastlane 2.243.0 is the tested version. Homebrew manages its Ruby runtime and makes it available to other projects. No hosted build service is required. `fastlane ios prepare` type-checks, tests, builds and synchronizes assets. `npm run ios:open` opens the project in Xcode.
 
+## Bundling the live account client
+
+Keep the four public values in [the client template](../.env.example) in `~/.config/lumi/client.env`. A complete environment override takes precedence. Supplying only part of an override fails the build to avoid mixing projects. Keep server credentials separate. The release check validates the client, tests the live API on the production origins and builds with the same settings.
+
+Use `npm run ios:release` to prepare Xcode with accounts enabled. Run it after any guest build or capture session. The regular `npm run ios:sync` keeps development and fixture tests independent of the private configuration folder. `fastlane ios archive` runs the release build and exports a signed IPA locally. It does not upload the archive. The web equivalent is `npm run build:release`.
+
 ## Signing and TestFlight
 
 The existing paid Apple developer team is selected in the Xcode project. A signed archive and App Store distribution export have been verified. Xcode automatic signing may create the required Lumi provisioning profile. The lanes do not revoke certificates or change another app's signing setup. The account holder must accept any updated Apple agreements before Apple permits distribution signing.

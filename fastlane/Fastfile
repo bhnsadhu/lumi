@@ -20,11 +20,11 @@ platform :ios do
   end
 
   desc "Build web assets and synchronize the bundled iPhone app"
-  lane :prepare do
+  lane :prepare do |options|
     Dir.chdir(PROJECT_ROOT) do
       sh("npm", "run", "check")
       sh("npm", "test")
-      sh("npm", "run", "ios:sync")
+      sh("npm", "run", options[:release] ? "ios:release" : "ios:sync")
       sh("node", "scripts/build-licenses.mjs", "--check", "--dist", "ios/App/App/public")
     end
   end
@@ -51,7 +51,7 @@ platform :ios do
   lane :archive do
     team = ENV.fetch("APPLE_TEAM_ID", "VH6X2K68WX")
     UI.user_error!("APPLE_TEAM_ID must be a ten-character Apple team ID") unless team.match?(/\A[A-Z0-9]{10}\z/)
-    prepare
+    prepare(release: true)
     build_app(
       project: XCODE_PROJECT,
       scheme: "App",
