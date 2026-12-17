@@ -19,9 +19,15 @@ const starter = new Set([
   "whiplash", "the-social-network", "la-la-land", "eternal-sunshine", "portrait-of-a-lady-on-fire",
   "the-worst-person-in-the-world", "spirited-away", "moonlight", "little-women",
 ]);
-const publicId = /^wd-Q[1-9]\d{0,10}$/;
+const wikidataId = /^wd-Q[1-9]\d{0,10}$/;
+const tmdbId = /^tmdb-[1-9]\d{0,9}$/;
+function publicSource(id: string) {
+  if (wikidataId.test(id)) return "https://www.wikidata.org/wiki/" + id.slice(3);
+  if (tmdbId.test(id)) return "https://www.themoviedb.org/movie/" + id.slice(5);
+}
+const publicId = (value: string) => starter.has(value) || wikidataId.test(value) || tmdbId.test(value);
 const manualId = /^custom-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-const id = z.string().max(50).refine((value) => starter.has(value) || publicId.test(value) || manualId.test(value));
+const id = z.string().max(50).refine((value) => publicId(value) || manualId.test(value));
 const reaction = z.enum(["liked", "okay", "disliked"]);
 const services = z.enum(["netflix", "prime", "disney", "apple", "hulu", "max", "paramount", "tubi", "mubi"]);
 const genres = z.enum(["Drama", "Action", "Animation", "Adventure", "Comedy", "Fantasy", "Music", "Romance", "Sci-Fi", "Thriller"]);
@@ -32,9 +38,10 @@ const movie = z.strictObject({
   runtime: z.int().min(0).max(100000), director: text(500), description: text(1000),
   genres: z.array(genres).max(20), poster: z.literal(""), releaseDate: z.iso.date().optional(),
   source: z.string().max(128).optional(),
-}).transform(({ source: _ignored, ...data }) => ({
-  ...data, ...(publicId.test(data.id) ? { source: "https://www.wikidata.org/wiki/" + data.id.slice(3) } : {}),
-}));
+}).transform(({ source: _ignored, ...data }) => {
+  const source = publicSource(data.id);
+  return source ? { ...data, source } : data;
+});
 const source = z.union([services, z.enum(["cinema", "other"])]);
 const snapshot = z.strictObject({
   ranked: z.array(id).max(2000), watchlist: z.array(id).max(2000),
@@ -178,5 +185,5 @@ export function applyChanges(state: State, patch: SyncRequest): State {
 // Only canonical IDs cross the social boundary. A manual title, note, watch
 // history, local profile or an imported title string can never reach this list.
 export function visibleRanking(library: CloudLibrary): string[] {
-  return library.ranked.filter((value) => starter.has(value) || publicId.test(value)).slice(0, 25);
+  return library.ranked.filter(publicId).slice(0, 25);
 }

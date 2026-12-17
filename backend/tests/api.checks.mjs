@@ -133,6 +133,22 @@ test("only the recipient can approve a follow, and approval shares public film I
   await get("b", "friends/" + a, 404);
 });
 
+test("TMDB films sync with canonical sources, and only their IDs are public", async () => {
+  const a = await me("a"), b = await me("b");
+  const film = { ...movie, id: "tmdb-9999999999", source: "https://example.org" };
+  for (const id of ["tmdb-0", "tmdb-01", "tmdb-10000000000", "tmdb--1", "tmdb-1?x=2", "tmdb-1/"]) {
+    await sync("a", 0, [{ ...rank(id), movie: { ...film, id } }], 400);
+  }
+  await sync("a", 0, [{ ...rank(film.id), movie: { ...film, poster: "/image.jpg" } }], 400);
+  const result = await sync("a", 0, [{ ...rank(film.id), movie: film }, note("private", film.id)]);
+  assert.deepEqual(result.library.movies, [{ ...film, source: "https://www.themoviedb.org/movie/9999999999" }]);
+  const restored = await sync("a", 1, [{ kind: "replace", library: { ...result.library, movies: [film] } }]);
+  assert.deepEqual(restored.library, result.library);
+  await friends("b", "request", a);
+  await friends("a", "accept", b);
+  assert.deepEqual(await get("b", "friends/" + a), { code: a, ranked: [film.id] });
+});
+
 test("blocking severs both directions, disables ranking access and still allows a report", async () => {
   const a = await me("a"), b = await me("b");
   await friends("a", "request", b);

@@ -2,6 +2,20 @@
 export type Reaction = "liked" | "okay" | "disliked";
 export type ProviderId = "netflix" | "prime" | "disney" | "apple" | "hulu" | "max" | "paramount" | "tubi" | "mubi";
 export type WatchSource = ProviderId | "cinema" | "other";
+export type TmdbFilm = {
+  id: number;
+  title: string;
+  releaseDate: string;
+  runtime: number;
+  director: string;
+  genres: string[];
+  overview: string;
+  language: string;
+  poster: string;
+  backdrop: string;
+  cast: string[];
+  trailer: string;
+};
 export type CloudMovie = {
   id: string;
   title: string;
