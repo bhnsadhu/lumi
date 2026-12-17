@@ -1,5 +1,6 @@
 import pg from "pg";
 import { allowedOrigins, createApi } from "./api.ts";
+import { tmdbCatalog } from "./catalog.ts";
 import { firebaseIdentity } from "./identity.ts";
 import type { Database } from "./store.ts";
 
@@ -32,4 +33,5 @@ const database: Database = {
 
 const identity = firebaseIdentity(process.env.FIREBASE_PROJECT_ID ?? "", process.env.FIREBASE_WEB_API_KEY ?? "");
 const origins = allowedOrigins(process.env.LUMI_ALLOWED_ORIGINS);
-export default { fetch: createApi(database, identity, origins) };
+const catalog = tmdbCatalog(process.env.TMDB_READ_TOKEN?.trim() ?? "");
+export default { fetch: createApi(database, identity, origins, catalog) };

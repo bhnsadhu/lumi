@@ -10,6 +10,7 @@ export default defineConfig({
         LUMI_DATABASE_URL: { value: process.env.LUMI_DATABASE_URL, required: true },
         FIREBASE_WEB_API_KEY: { value: process.env.FIREBASE_WEB_API_KEY, required: true },
         FIREBASE_PROJECT_ID: { value: process.env.FIREBASE_PROJECT_ID, required: true },
+        TMDB_READ_TOKEN: { value: process.env.TMDB_READ_TOKEN, required: false, onUndefined: "skip" },
       },
     },
   },

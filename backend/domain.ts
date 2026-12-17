@@ -4,10 +4,12 @@ import type { CloudLibrary, Failure, Operation, SyncRequest } from "./contracts.
 export class Problem extends Error {
   readonly status: number;
   readonly code: Failure["error"];
-  constructor(status: number, code: Failure["error"]) {
+  readonly retryAfter?: number;
+  constructor(status: number, code: Failure["error"], retryAfter?: number) {
     super(code);
     this.status = status;
     this.code = code;
+    this.retryAfter = retryAfter;
   }
 }
 const conflict = () => new Problem(409, "conflict");
@@ -165,7 +167,8 @@ export function applyChanges(state: State, patch: SyncRequest): State {
   if (referenced.size > 2000) throw new Problem(413, "too_large");
   library.movies = [];
   for (const key of referenced) {
-    if (starter.has(key)) continue;
+    // Clients resolve these IDs at display time. Keep provider metadata out of account storage.
+    if (starter.has(key) || tmdbId.test(key)) continue;
     const movie = metadata.get(key);
     if (!movie) throw invalid();
     library.movies.push(movie);

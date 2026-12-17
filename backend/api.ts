@@ -1,33 +1,17 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { catalogBody, tmdbCatalog } from "./catalog.ts";
 import { friendBody, Problem, reportBody, syncBody } from "./domain.ts";
 import type { Identity } from "./identity.ts";
+import { readJson } from "./json.ts";
 import { store, type Database } from "./store.ts";
 
-const bodyLimit = 1280 * 1024;
-async function body<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
+async function body<T>(request: Request, schema: z.ZodType<T>, limit = 1280 * 1024): Promise<T> {
   const invalid = () => new Problem(400, "invalid");
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
     throw invalid();
   }
-  const reader = request.body?.getReader();
-  if (!reader) throw invalid();
-  const chunks = [];
-  let size = 0;
-  while (true) {
-    const chunk = await reader.read();
-    if (chunk.done) break;
-    size += chunk.value.length;
-    if (size > bodyLimit) {
-      await reader.cancel();
-      throw new Problem(413, "too_large");
-    }
-    chunks.push(chunk.value);
-  }
-  let raw;
-  try {
-    raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
-  } catch { throw invalid(); }
+  const { raw, size } = await readJson(request, limit);
   if (size > 512 * 1024 && !(Array.isArray(raw?.operations) && raw.operations.length === 1 &&
     raw.operations[0]?.kind === "replace")) throw new Problem(413, "too_large");
   const result = schema.safeParse(raw);
@@ -37,13 +21,15 @@ async function body<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
 
 // A per-instance burst guard limits repeated requests before remote lookups.
 // Durable social limits and uniqueness constraints live in the database.
-function limiter() {
+function limiter(maximum = 60) {
   const windows = new Map<string, { until: number; count: number }>();
   return (token: string) => {
     const key = createHash("sha256").update(token).digest("hex");
     const record = windows.get(key);
     if (record && record.until > Date.now()) {
-      if (++record.count > 60) throw new Problem(429, "rate_limited");
+      if (++record.count > maximum) {
+        throw new Problem(429, "rate_limited", Math.max(1, Math.ceil((record.until - Date.now()) / 1000)));
+      }
       return;
     }
     if (windows.size >= 2048) windows.delete(windows.keys().next().value!);
@@ -66,9 +52,10 @@ export function allowedOrigins(devOrigins = "") {
   return origins;
 }
 
-export function createApi(db: Database, auth: Identity, origins: ReadonlySet<string>) {
+export function createApi(db: Database, auth: Identity, origins: ReadonlySet<string>, catalog = tmdbCatalog("")) {
   const data = store(db);
   const rateLimit = limiter();
+  const catalogLimit = limiter(120);
   return async function handle(request: Request): Promise<Response> {
     const origin = request.headers.get("origin");
     const headers = new Headers({ Vary: "Origin", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
@@ -85,9 +72,15 @@ export function createApi(db: Database, auth: Identity, origins: ReadonlySet<str
     try {
       const url = new URL(request.url);
       const route = request.method + " " + url.pathname;
+      if (url.search) throw new Problem(404, "not_found");
+      // Public requests carry no credentials to the provider and never need the account store.
+      if (route === "POST /v1/catalog") {
+        catalogLimit(origin);
+        return json(await catalog(await body(request, catalogBody, 2048)));
+      }
       const ranking = /^GET \/v1\/friends\/([0-9a-f]{16})$/.exec(route);
-      if (url.search || (!ranking && !["GET /v1/me", "DELETE /v1/me", "POST /v1/sync",
-        "GET /v1/friends", "POST /v1/friends", "POST /v1/reports"].includes(route))) throw new Problem(404, "not_found");
+      if (!ranking && !["GET /v1/me", "DELETE /v1/me", "POST /v1/sync",
+        "GET /v1/friends", "POST /v1/friends", "POST /v1/reports"].includes(route)) throw new Problem(404, "not_found");
       const header = request.headers.get("authorization");
       if (!header || header.length > 8192 || !/^Bearer [A-Za-z0-9_.-]+$/i.test(header)) throw new Problem(401, "unauthorized");
       const token = header.slice(7);
@@ -126,7 +119,13 @@ export function createApi(db: Database, auth: Identity, origins: ReadonlySet<str
       const action = request.method === "POST" ? await body(request, friendBody) : undefined;
       return json(await data.friends(owner, action));
     } catch (error) {
-      if (error instanceof Problem) return json({ error: error.code }, error.status);
+      if (error instanceof Problem) {
+        if (error.retryAfter) {
+          headers.set("Retry-After", String(error.retryAfter));
+          headers.set("Access-Control-Expose-Headers", "Retry-After");
+        }
+        return json({ error: error.code }, error.status);
+      }
       return json({ error: "unavailable" }, 503);
     }
   };
