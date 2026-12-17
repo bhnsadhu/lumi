@@ -100,3 +100,38 @@ describe("TMDB catalog", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+it("only uses a unique Wikidata movie number for films outside the bundled gallery list", async () => {
+  await configured();
+  const { fetchMovieDetails, clearMovieSearchCache } = await import("./movie-search");
+  const { posterGallery } = await import("./artwork");
+  const id = "wd-Q100000009";
+  const row = (number: string) => ({
+    film: { value: "http://www.wikidata.org/entity/Q100000009" }, filmLabel: { value: "Movie" },
+    titleProperty: { value: "http://www.wikidata.org/prop/direct/P4947" },
+    titleId: { value: number },
+  });
+  const query = async (...values: string[]) => {
+    const send = vi.fn().mockResolvedValue(Response.json({ results: { bindings: values.map(row) } }));
+    vi.stubGlobal("fetch", send);
+    await fetchMovieDetails([id], "en", new AbortController().signal);
+    expect(send.mock.calls[0][0].searchParams.get("query")).toContain("wdt:P4947");
+    return posterGallery(id);
+  };
+  expect(await query("8000031", "8000031")).toBe("https://www.themoviedb.org/movie/8000031/images/posters");
+  expect(await query("8000031", "8000032")).toBeUndefined();
+  expect(await query("8000031/redirect")).toBeUndefined();
+  expect(await query("157336")).toBeUndefined();
+  await query("8000031");
+  clearMovieSearchCache();
+  expect(posterGallery(id)).toBeUndefined();
+});
+
+it("uses public facts for matched releases even when the device has a private import with the same ID", async () => {
+  const { tmdbReleases } = await configured();
+  const { registerMovie, validateMovie } = await import("./movies");
+  registerMovie(validateMovie({ id: "wd-Q60424165", title: "Private label" })!);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ results: [film(579974)] })));
+  const movies = await tmdbReleases("en", new AbortController().signal);
+  expect(movies[0]).toMatchObject({ id: "wd-Q60424165", title: "RRR" });
+});

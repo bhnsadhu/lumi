@@ -1,3 +1,4 @@
+import { clearGalleries, rememberGallery } from "./artwork";
 import { clearTmdbCache, lookupTmdb } from "./tmdb";
 import { clearLanguageCache, rememberLanguages, searchIndex } from "./film-languages";
 import { getMovie, registerMovie, tmdbId, validateMovie, wikidataId, type Movie } from "./movies";
@@ -16,6 +17,7 @@ export function clearMovieSearchCache(): void {
   for (const request of pending) request.abort();
   cache.clear();
   clearTitleIds();
+  clearGalleries();
   clearTmdbCache();
   clearLanguageCache();
 }
@@ -112,7 +114,7 @@ export async function fetchMovieDetails(
     { ?film wdt:P57 ?director. } UNION
     { ?film wdt:P136 ?genre. } UNION
     { ?film wdt:P364/wdt:P218 ?languageCode. } UNION
-    { VALUES ?titleProperty { ${titleProperties.map((property) => "wdt:" + property).join(" ")} }
+    { VALUES ?titleProperty { ${[...titleProperties, "P4947"].map((property) => "wdt:" + property).join(" ")} }
       ?film ?titleProperty ?titleId. }
     SERVICE wikibase:label { bd:serviceParam wikibase:language "${languages}". }
   } LIMIT ${bindingLimit}`;
@@ -138,9 +140,11 @@ export async function fetchMovieDetails(
     if (firstDates && (!releaseDate || !records.some((row) => row.date?.value?.slice(0, 10) === releaseDate))) return [];
     rememberLanguages(movie.id, records.map((row) => row.languageCode?.value ?? ""));
     // A truncated batch may hide a second, conflicting title ID.
-    rememberTitleIds(movie.id, (property) => rows.length >= bindingLimit ? [] : records
+    const identifiers = (property: string) => rows.length >= bindingLimit ? [] : records
       .filter((row) => row.titleProperty?.value === "http://www.wikidata.org/prop/direct/" + property)
-      .map((row) => row.titleId?.value));
+      .map((row) => row.titleId?.value);
+    rememberTitleIds(movie.id, identifiers);
+    rememberGallery(movie.id, identifiers("P4947"));
     return [releaseDate ? { ...movie, releaseDate } : movie];
   });
 }
@@ -225,6 +229,7 @@ async function firstFilm(ids: string[], language: string, signal: AbortSignal, s
       if (name) names.add(name);
     }
     rememberTitleIds(movie.id, (property) => facts(item, property));
+    rememberGallery(movie.id, facts(item, "P4947"));
     if (names.size !== directors.length) return movie;
     return { ...movie, director: [...names].sort().join(" & ").slice(0, 500) };
   }

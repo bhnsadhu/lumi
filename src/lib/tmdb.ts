@@ -1,8 +1,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { TmdbFilm } from "../../backend/contracts";
-import galleries from "../data/galleries.json";
+import { filmIndex } from "./catalog";
 import { accountConfig } from "./account-config";
-import { galleryId } from "./artwork";
+import { bundledId, galleryId } from "./artwork";
 import { rememberLanguages } from "./film-languages";
 import { getMovie, isReleaseDate, tmdbId, validateMovie, type Movie } from "./movies";
 import { clearTmdbTitles, rememberTmdbTitle } from "./tmdb-titles";
@@ -10,7 +10,6 @@ import { clearTmdbTitles, rememberTmdbTitle } from "./tmdb-titles";
 export type { TmdbFilm };
 export const tmdbEnabled = !!accountConfig.api && import.meta.env.VITE_TMDB_ENABLED === "true";
 
-const byNumber = new Map(Object.entries(galleries).map(([id, number]) => [number, id]));
 const movieNumber = (id: string) => tmdbId.test(id) ? Number(id.slice(5)) : galleryId(id);
 const languageOf = (locale: string) => {
   const base = locale.toLowerCase().split("-")[0];
@@ -55,7 +54,7 @@ function parseFilm(film: TmdbFilm): Movie | null {
 
 // A known Wikidata film or starter keeps its own name, source and ID. Provider
 // artwork and synopses are never copied into an existing library record.
-function record(film: TmdbFilm, language: string, full: boolean, explicitId?: string): Movie | undefined {
+function record(film: TmdbFilm, language: string, full: boolean): Movie | undefined {
   const key = keyOf(film.id, language);
   const previous = current(key);
   if (previous?.full && !full) film = previous.film;
@@ -66,8 +65,10 @@ function record(film: TmdbFilm, language: string, full: boolean, explicitId?: st
     if (films.size >= 400) films.delete(films.keys().next().value!);
     films.set(key, { film, full, expires: Date.now() + (full ? 3_600_000 : 600_000) });
   }
-  const local = explicitId ?? byNumber.get(film.id);
-  if (local && !tmdbId.test(local)) return getMovie(local);
+  const local = bundledId(film.id);
+  // An explicit lookup can be restoring a TMDB-only ID from an older list.
+  // Search and release snapshots must use public facts, never a private import.
+  if (local && !full) return filmIndex.get(local) ?? getMovie(local);
   rememberLanguages(movie.id, [film.language]);
   if (!previous?.full || full) rememberTmdbTitle(movie, film.language);
   return movie;
@@ -99,8 +100,7 @@ async function request(query: Query, language: string, signal?: AbortSignal) {
     const found = new Map<number, Movie>();
     for (const film of data.results as TmdbFilm[]) {
       if (!film || found.has(film.id) || (query.kind === "movies" && !query.ids.includes(film.id))) continue;
-      const item = record(film, language, query.kind === "movies",
-        query.kind === "movies" ? "tmdb-" + film.id : undefined);
+      const item = record(film, language, query.kind === "movies");
       if (item) found.set(film.id, item);
     }
     notify();

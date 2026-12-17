@@ -1,4 +1,5 @@
 import galleries from "../data/galleries.json";
+import { wikidataId } from "./movies";
 import credits from "../art/credits.json";
 
 // The manifest and files ship together. A movie or backup cannot supply a URL.
@@ -18,10 +19,28 @@ const india = new Map([
 ]);
 export function illustratedCell(id: string) { return india.get(id); }
 
-// Open the provider's gallery only on explicit request. These public film
-// numbers come from Wikidata, never from a saved library or an API key.
+// Trust only film numbers from the bundled mapping or a fresh public
+// Wikidata P4947 response. A library import cannot supply this mapping.
+const bundledIds = new Map(Object.entries(galleries).map(([id, number]) => [number, id]));
+const session = new Map<string, number>();
+
+export function rememberGallery(id: string, values: unknown[]) {
+  if (!wikidataId.test(id) || Object.hasOwn(galleries, id)) return;
+  session.delete(id);
+  const [value, ...other] = new Set(values);
+  if (other.length || typeof value !== "string" || !/^[1-9]\d{0,9}$/.test(value)) return;
+  const number = Number(value);
+  if (bundledIds.has(number)) return;
+  if (session.size >= 1000) session.delete(session.keys().next().value!);
+  session.set(id, number);
+}
+
+export function clearGalleries() { session.clear(); }
+
+export function bundledId(number: number) { return bundledIds.get(number); }
+
 export function galleryId(id: string) {
-  if (!Object.hasOwn(galleries, id)) return undefined;
+  if (!Object.hasOwn(galleries, id)) return session.get(id);
   const gallery = galleries[id as keyof typeof galleries];
   if (!Number.isSafeInteger(gallery) || gallery < 1) return undefined;
   return gallery;
