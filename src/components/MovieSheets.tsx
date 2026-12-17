@@ -1,16 +1,16 @@
-import { getArt, posterGallery } from "../lib/artwork";
+import { bundledId, galleryId, getArt, posterGallery, tmdbLinkId, tmdbMoviePage } from "../lib/artwork";
 import { languageName } from "../lib/film-languages";
 import { filmIndex, languageList, matchFilms } from "../lib/catalog";
 import { Reason, WatchOptions } from "./Streaming";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bookmark, Check, ChevronRight, ExternalLink, Globe, ListOrdered, Play, Plus, Search, X } from "lucide-react";
+import { Bookmark, Check, ChevronRight, ExternalLink, ListOrdered, Play, Plus, Search, X } from "lucide-react";
 import { useLocale } from "../lib/i18n";
 import { type Library } from "../lib/library";
-import { onlineSearchEnabled, searchMovies } from "../lib/movie-search";
+import { linkPattern, onlineSearchEnabled, searchMovies } from "../lib/movie-search";
 import { savedReleases } from "../lib/releases";
 import { formatRuntime, genres, isReleaseDate, movies, registerMovie, type Movie } from "../lib/movies";
 import { synopses } from "../lib/synopses";
-import { searchTmdb, tmdbEnabled, tmdbImage, useTmdbFilm, type TmdbFilm } from "../lib/tmdb";
+import { lookupTmdb, searchTmdb, tmdbEnabled, tmdbImage, useTmdbFilm, type TmdbFilm } from "../lib/tmdb";
 import { lookup, MovieRow, Poster, SheetBody, type Actions } from "./Common";
 
 type SearchState = {
@@ -37,15 +37,16 @@ export function SearchMovies({ library, forRanking, query, onQuery, onPick, onMa
   const request = useRef<AbortController | null>(null);
   const term = query.trim();
   const [limit, setLimit] = useState(24);
-  const canSearch = onlineSearchEnabled && term.length >= 2;
+  const linked = tmdbLinkId(term);
+  const isURL = linkPattern.test(term);
+  const canSearch = onlineSearchEnabled && term.length >= 2 && (!isURL || !!linked);
   const result = online?.query === term && online.language === language ? online : undefined;
   const loading = result?.status === "loading";
   const failed = result?.status === "error";
-  const showProviders = canSearch && (tmdbEnabled || !result || failed);
   useEffect(() => () => request.current?.abort(), [term, language]);
 
   async function search(provider: SearchState["provider"], append = false) {
-    if (!canSearch || (provider === "tmdb" && !tmdbEnabled)) return;
+    if (!showProviders || (provider === "tmdb" && !tmdbEnabled)) return;
     if (loading && result.provider === provider) return;
     if (append && (!result?.more || result.provider !== provider)) return;
     input.current?.blur();
@@ -57,9 +58,11 @@ export function SearchMovies({ library, forRanking, query, onQuery, onPick, onMa
     const page = previous.page + 1;
     setOnline({ ...previous, status: "loading" });
     try {
-      const batch = provider === "tmdb"
-        ? await searchTmdb(term, language, page, controller.signal)
-        : { movies: await searchMovies(term, language, controller.signal), more: false };
+      const batch = provider === "wikidata"
+        ? { movies: await searchMovies(term, language, controller.signal), more: false }
+        : linked
+          ? { movies: await lookupTmdb(["tmdb-" + linked], language, controller.signal), more: false }
+          : await searchTmdb(term, language, page, controller.signal);
       if (controller.signal.aborted) return;
       // Both providers resolve known films to their Lumi IDs. Titles and years can coincide.
       const unique = new Map([...previous.results, ...batch.movies].map((movie) => [movie.id, movie]));
@@ -79,14 +82,22 @@ export function SearchMovies({ library, forRanking, query, onQuery, onPick, onMa
     }
     return [...items.values()];
   }, [library, recent]);
-  const matching = useMemo(() => matchFilms(local, query, language, genreName), [local, query, language, genreName]);
+  const matching = useMemo(() => {
+    if (!linked) return isURL ? [] : matchFilms(local, query, language, genreName);
+    const known = bundledId(linked);
+    return local.filter(({ id }) => known ? id === known : id === "tmdb-" + linked || galleryId(id) === linked);
+  }, [local, query, language, genreName, linked, isURL]);
+  const showProviders = canSearch && !(linked && matching.length);
+  const searchOnSite = !tmdbEnabled && !isURL;
+  const notice = linked ? (tmdbEnabled ? "tmdbIdNotice" : "movieIdNotice")
+    : (tmdbEnabled ? "providerNotice" : "searchNotice");
   const remoteIds = new Set(result?.results.map(({ id }) => id));
   const remaining = remoteIds.size ? matching.filter((movie) => !remoteIds.has(movie.id)) : matching;
   function feedback() {
     if (!term) return t(forRanking ? "rankHint" : "searchHint");
     if (result?.page) {
       const source = result.provider === "tmdb" ? "TMDB" : "Wikidata";
-      return remoteIds.size ? `${source} (${remoteIds.size})` : source + " · " + t("noSearchResults", { query: term });
+      return remoteIds.size ? `${source} (${remoteIds.size})` : source + " · " + t("noSearchResults", { query: linked ? "TMDB #" + linked : term });
     }
     if (loading) return t("searching");
     if (failed) return t(result.provider === "tmdb" ? "tmdbUnavailable" : "searchUnavailable");
@@ -110,7 +121,8 @@ export function SearchMovies({ library, forRanking, query, onQuery, onPick, onMa
     <SheetBody title={t(forRanking ? "rankMovie" : "search")}>
       <form className="search-box" id="movie-search" onSubmit={(event) => {
         event.preventDefault();
-        if (showProviders) void search(tmdbEnabled ? "tmdb" : "wikidata");
+        // In a build without TMDB, looking up a link on Wikidata takes an explicit tap.
+        if (tmdbEnabled || !isURL) void search(tmdbEnabled ? "tmdb" : "wikidata");
       }}>
         <div className="search-field">
           <Search size={20} />
@@ -123,16 +135,19 @@ export function SearchMovies({ library, forRanking, query, onQuery, onPick, onMa
         </div>
       </form>
       {showProviders && <>
-        {tmdbEnabled ? <div className="search-providers">
-          <button className="button primary" type="submit" form="movie-search" aria-describedby="search-disclosure"
-            disabled={loading && result.provider === "tmdb"}>{t("searchTmdb")}</button>
-          <button className="button secondary" type="button" aria-describedby="search-disclosure"
-            disabled={loading && result.provider === "wikidata"} onClick={() => void search("wikidata")}>{t("searchOnline")}</button>
-        </div> :
-          <button className="text-button online-search" type="submit" form="movie-search" aria-describedby="search-disclosure">
-            <Globe size={17} /> {t(failed ? "retry" : "searchOnline")}
-          </button>}
-        <small id="search-disclosure">{t(tmdbEnabled ? "providerNotice" : "searchNotice")}</small>
+        <div className="search-providers">
+          {tmdbEnabled && <button className="button primary" type="submit" form="movie-search" aria-describedby="search-disclosure"
+            disabled={loading && result.provider === "tmdb"}>{t("searchTmdb")}</button>}
+          <button className={tmdbEnabled ? "button secondary" : "button primary"} type="button" aria-describedby="search-disclosure"
+            disabled={loading && result.provider === "wikidata"} onClick={() => void search("wikidata")}>
+            {t(!tmdbEnabled && failed ? "retry" : "searchOnline")}
+          </button>
+          {searchOnSite && <a className="button secondary" target="_blank" rel="nofollow noreferrer" aria-describedby="search-disclosure"
+            href={"https://www.themoviedb.org/search/movie?" + new URLSearchParams({ query: term })}>
+            {t("searchTmdb")} <ExternalLink size={15} />
+          </a>}
+        </div>
+        <small id="search-disclosure">{t(notice)}</small>
       </>}
       <div className="search-feedback" role="status">{feedback()}</div>
       <button className="text-button manual-link" onClick={onManual}>
@@ -161,7 +176,7 @@ export function ManualMovie({ query, onBack, onPick }: {
   query: string; onBack: () => void; onPick: (movie: Movie) => void;
 }) {
   const { t, genreName } = useLocale();
-  const [title, setTitle] = useState(query.trim());
+  const [title, setTitle] = useState(linkPattern.test(query.trim()) ? "" : query.trim());
   return (
     <SheetBody title={t("addMovie")} onBack={onBack}>
       <p>{t("customHint")}</p>
@@ -245,8 +260,8 @@ export function MovieDetail({ movie, actions, onBack, onRemove, note, onChangeNo
   const reaction = library.reactions[movie.id];
   const languages = languageList(movie.id, language) || (film?.language && languageName(film.language, language));
   const art = getArt(movie.id);
-  const tmdb = film ? `https://www.themoviedb.org/movie/${film.id}` : movie.id.startsWith("tmdb-") && movie.source;
-  const gallery = !art && !tmdb && posterGallery(movie.id);
+  const tmdb = film ? `https://www.themoviedb.org/movie/${film.id}` : tmdbMoviePage(movie.id);
+  const gallery = !film && posterGallery(movie.id);
   return (
     <SheetBody title={movie.title} onBack={onBack}>
       <div className="film-detail">
@@ -285,7 +300,7 @@ export function MovieDetail({ movie, actions, onBack, onRemove, note, onChangeNo
       </p>}
       {(gallery || tmdb || movie.source) && <div className="film-sources">
         {tmdb && <a className="text-button" target="_blank" rel="noreferrer" href={tmdb}>
-          TMDB <ExternalLink size={15} />
+          {t("openTmdb")} <ExternalLink size={15} />
         </a>}
         {gallery && <a className="text-button" target="_blank" rel="noreferrer" href={gallery}>
           {t("openPosters")} <ExternalLink size={15} />

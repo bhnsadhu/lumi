@@ -1,6 +1,6 @@
 # Lumi’s free public release
 
-Lumi is a free web and iPhone project. Keep it ad-free with no paid features. The earlier revenue experiments below are archived research. They are outside the current plan. Access to the [optional TMDB catalog](catalog-sources.md#optional-tmdb-catalog) depends on permission for public distribution, even for a free app.
+Lumi is a free web and iPhone project. Keep it ad-free with no paid features. The earlier revenue experiments below are archived research. They are outside the current plan. The [TMDB developer plan](catalog-sources.md#optional-tmdb-catalog) supports the current zero-revenue model.
 
 ## What Beli actually offers
 

@@ -1,5 +1,5 @@
 import galleries from "../data/galleries.json";
-import { wikidataId } from "./movies";
+import { tmdbId, wikidataId } from "./movies";
 import credits from "../art/credits.json";
 
 // The manifest and files ship together. A movie or backup cannot supply a URL.
@@ -46,7 +46,19 @@ export function galleryId(id: string) {
   return gallery;
 }
 
+// A shared link can contain a localized slug and tracking parameters. Only the
+// numeric movie ID is useful to Lumi. Never load a pasted URL.
+export function tmdbLinkId(text: string) {
+  const match = /^https?:\/\/(?:www\.)?(?:themoviedb|tmdb)\.org\/movie\/([1-9]\d{0,9})(?=[-/?#]|$)/i.exec(text.trim());
+  return match ? Number(match[1]) : undefined;
+}
+
+export function tmdbMoviePage(id: string) {
+  const number = tmdbId.test(id) ? Number(id.slice(5)) : galleryId(id);
+  if (number) return `https://www.themoviedb.org/movie/${number}`;
+}
+
 export function posterGallery(id: string) {
-  const gallery = galleryId(id);
-  if (gallery) return `https://www.themoviedb.org/movie/${gallery}/images/posters`;
+  const page = tmdbMoviePage(id);
+  if (page) return page + "/images/posters";
 }

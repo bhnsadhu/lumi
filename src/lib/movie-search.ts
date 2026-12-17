@@ -1,10 +1,11 @@
-import { clearGalleries, rememberGallery } from "./artwork";
+import { bundledId, clearGalleries, galleryId, rememberGallery, tmdbLinkId } from "./artwork";
 import { clearTmdbCache, lookupTmdb } from "./tmdb";
 import { clearLanguageCache, rememberLanguages, searchIndex } from "./film-languages";
 import { getMovie, registerMovie, tmdbId, validateMovie, wikidataId, type Movie } from "./movies";
 import { clearTitleIds, rememberTitleIds, titleProperties } from "./streaming";
 
 export const onlineSearchEnabled = true;
+export const linkPattern = /^(?:[a-z][a-z\d+.-]*:\/\/|\/\/|(?:https?|mailto|javascript|file|data):|www\.)/i;
 const candidateLimit = 25;
 const bindingLimit = 800;
 const filmTypes = ["Q11424", "Q20650540", "Q24869", "Q93204", "Q506240", "Q24862", "Q12912091", "Q202866", "Q29168811"];
@@ -274,6 +275,26 @@ export async function searchMovies(query: string, locale: string, signal?: Abort
   const term = query.trim().slice(0, 160);
   if (term.length < 2) return [];
   const language = languageCode(locale);
+  const number = tmdbLinkId(term);
+  if (number) {
+    const local = getMovie(bundledId(number));
+    if (local) return [local];
+    return cachedMovieRequest(`P4947:${language}:${number}`, signal, async (requestSignal) => {
+      const endpoint = new URL("https://query.wikidata.org/sparql");
+      const query = `SELECT DISTINCT ?film WHERE { ?film wdt:P4947 "${number}". } LIMIT 2`;
+      endpoint.search = new URLSearchParams({ query, format: "json" }).toString();
+      const data = await requestWikidata(endpoint, requestSignal);
+      const rows = data?.results?.bindings;
+      if (!Array.isArray(rows)) throw new Error("Invalid movie identifiers");
+      if (rows.length !== 1) return [];
+      const match = /^https?:\/\/www\.wikidata\.org\/entity\/(Q[1-9]\d{0,10})$/.exec(rows[0]?.film?.value ?? "");
+      if (!match) return [];
+      const films = await fetchMovieDetails(["wd-" + match[1]], language, requestSignal);
+      // The reverse match must also be unique on the film's current record.
+      return films.filter((movie) => galleryId(movie.id) === number);
+    });
+  }
+  if (linkPattern.test(term)) return [];
   return cachedMovieRequest(`search:${language}:${term}`, signal, async (requestSignal) => {
     const started = Date.now();
     const endpoint = new URL("https://www.wikidata.org/w/rest.php/wikibase/v1/search/items");

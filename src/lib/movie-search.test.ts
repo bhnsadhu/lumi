@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { tmdbMoviePage } from "./artwork";
 import { emptyLibrary, hydrateLibrary, parseBackup, serializeLibrary } from "./library";
 import { clearMovieSearchCache, fetchMovieDetails, lookupMovies, searchMovies } from "./movie-search";
 import { getMovie, isRemoteMovie, registerMovie, validateMovie } from "./movies";
@@ -58,6 +59,86 @@ describe("movie records", () => {
     const restored = hydrateLibrary(parseBackup(backup));
     expect(restored.movies).toEqual([selected, other]);
     expect(getMovie(restored.watchlist[0])?.title).toBe("El padrino");
+  });
+});
+
+describe("pasted TMDB movie links", () => {
+  const number = "88880001";
+  const link = "https://www.themoviedb.org/movie/" + number + "-secret-slug?private=abc#tracking";
+  const id = "Q177700005";
+  const entity = { film: { value: "http://www.wikidata.org/entity/" + id } };
+  const binding = (titleId: string) => ({ titleProperty: "http://www.wikidata.org/prop/direct/P4947", titleId });
+  const graph = (bindings: unknown[]) => Response.json({ results: { bindings } });
+
+  it("resolves bundled starters and Wikidata titles offline and never fetches a pasted URL", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const [starter] = await searchMovies("https://tmdb.org/movie/157336-interstellar", "en");
+    const [rrr] = await searchMovies("https://www.themoviedb.org/movie/579974/images/posters", "te");
+    expect(starter).toBe(getMovie("interstellar"));
+    expect(rrr).toBe(getMovie("wd-Q60424165"));
+    for (const invalid of [
+      "https://tmdb.org.example.org/movie/157336", "https://tmdb.org@example.org/movie/579974",
+      "https://example.org/?next=https://tmdb.org/movie/157336", "https://tmdb.org/movie/001",
+      "https://www.themoviedb.org/tv/88880001", "https://tmdb.org/movie/42%22",
+      "//tmdb.org/movie/157336", "ftp://example.org/movie/11", "javascript:alert(1)",
+    ]) expect(await searchMovies(invalid, "en")).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("sends only the movie number to Wikidata, confirms the reverse mapping and reuses alternate links", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(graph([entity]))
+      .mockResolvedValueOnce(graph(rows(id, "Un film", [binding(number), binding(number), { date: "1998" }])));
+    vi.stubGlobal("fetch", fetch);
+    const found = await searchMovies(link, "fr-CA");
+    expect(found).toMatchObject([{ id: "wd-" + id, title: "Un film", year: 1998 }]);
+    expect(getMovie("wd-" + id)).toBeUndefined();
+    expect(tmdbMoviePage(found[0].id)).toBe("https://www.themoviedb.org/movie/" + number);
+    expect(await searchMovies("http://tmdb.org/movie/" + number + "-other", "fr")).toEqual(found);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    for (const [url, options] of fetch.mock.calls) {
+      expect(url.origin + url.pathname).toBe("https://query.wikidata.org/sparql");
+      expect(decodeURIComponent(url.href)).not.toMatch(/secret-slug|private|tracking|themoviedb\.org/);
+      expect(options).toMatchObject({ credentials: "omit", referrerPolicy: "no-referrer" });
+    }
+    const reverse = fetch.mock.calls[0][0].searchParams.get("query");
+    expect(reverse).toContain('wdt:P4947 "88880001"');
+    expect(reverse).toContain("LIMIT 2");
+    const details = fetch.mock.calls[1][0].searchParams.get("query");
+    expect(details).toContain("VALUES ?film { wd:" + id + " }");
+    expect(details).toContain("wdt:P4947");
+    expect(details).toContain('"fr,en,mul"');
+    clearMovieSearchCache();
+    expect(tmdbMoviePage(found[0].id)).toBeUndefined();
+  });
+
+  it("does not request details for absent, ambiguous or invalid Wikidata candidates", async () => {
+    for (const candidates of [
+      [], [entity, { film: { value: "https://www.wikidata.org/entity/Q177700006" } }],
+      [{ film: { value: "https://example.org/entity/" + id } }], [{ film: { value: entity.film.value + "/other" } }],
+    ]) {
+      clearMovieSearchCache();
+      const fetch = vi.fn().mockResolvedValueOnce(graph(candidates));
+      vi.stubGlobal("fetch", fetch);
+      expect(await searchMovies(link, "en")).toEqual([]);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("rejects a changed, conflicting, missing or truncated P4947 claim on the matching item", async () => {
+    for (const claims of [
+      [binding("88880002")], [binding(number), binding("88880002")], [{ date: "1998" }],
+      [{ ...binding(number), titleProperty: "https://example.org/P4947" }], Array(800).fill(binding(number)),
+    ]) {
+      clearMovieSearchCache();
+      const fetch = vi.fn().mockResolvedValueOnce(graph([entity]))
+        .mockResolvedValueOnce(graph(rows(id, "Un film", claims)));
+      vi.stubGlobal("fetch", fetch);
+      expect(await searchMovies(link, "en")).toEqual([]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(tmdbMoviePage("wd-" + id)).not.toBe("https://www.themoviedb.org/movie/" + number);
+    }
   });
 });
 
@@ -229,6 +310,7 @@ describe("Wikibase item fallback", () => {
     descriptions: { en: "A movie" },
     statements: {
       P31: [statement("Q11424")],
+      P4947: [statement("88880002"), statement("88880003", "preferred")],
       P1874: [statement("12345678"), statement("87654321", "preferred")],
       P7299: [statement("92"), statement("93")],
       P8055: [statement("B00TU9UFTS", "deprecated")],
@@ -270,6 +352,7 @@ describe("Wikibase item fallback", () => {
     }]);
     expect(await searchMovies("Segunda oportunidad", "es")).toEqual(results);
     expect(providerLink(results[0], "netflix").url).toBe("https://www.netflix.com/title/87654321");
+    expect(tmdbMoviePage(results[0].id)).toBe("https://www.themoviedb.org/movie/88880003");
     expect(providerLink(results[0], "mubi").kind).toBe("search");
     expect(providerLink(results[0], "prime").kind).toBe("search");
     expect(providerLink(results[0], "tubi").kind).toBe("search");

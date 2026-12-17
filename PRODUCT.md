@@ -16,7 +16,7 @@ After watching a film, remember how it compares with films you know. Before movi
 
 ## Primary workflows
 
-1. Find a film in the bundled catalog, through online search or through manual entry. Wikidata is always available as a search option. The optional TMDB catalog requires permission for public use. Browse Indian cinema and filter movies by their original languages.
+1. Find a film in the bundled catalog, through online search or through manual entry. Wikidata is always available as a search option. Paste a TMDB movie link to match it by number. With the catalog enabled, search TMDB directly in Lumi. Browse Indian cinema and filter movies by their original languages.
 2. Bookmark it for later, or choose liked, okay or disliked and place it through comparisons.
 3. Filter a watchlist by film language, genre and runtime; rank a watched film to remove its bookmark.
 4. Create an optional email/password account, verify the email and synchronize a private library across installations. Resolve conflicting edits explicitly.

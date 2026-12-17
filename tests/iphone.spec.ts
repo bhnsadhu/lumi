@@ -291,6 +291,66 @@ test("streaming preferences open in a phone sheet and title links are usable", a
   await expect(button(page, "New releases")).toBeFocused();
 });
 
+test("a pasted TMDB movie link finds the local film without contacting a catalog", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const requests: string[] = [];
+  await page.route((url) => /(^|\.)(themoviedb|tmdb|wikidata)\.org$/.test(url.hostname) ||
+    url.pathname === "/v1/catalog", (route) => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  await button(page.getByRole("banner"), "Search movies").tap();
+  const search = await checkSheet(page, "Search movies");
+  const input = search.getByRole("textbox");
+  await input.fill("https://www.themoviedb.org/movie/579974-rrr?language=en-US");
+  await expect(search.getByRole("link", { name: "Search TMDB" })).toHaveCount(0);
+  await expect(button(search, "Search Wikidata")).toHaveCount(0);
+  await input.press("Enter");
+  await button(search, "View RRR 2022").tap();
+  const film = await checkSheet(page, "RRR");
+  for (const [name, suffix] of [["Details on TMDB", ""], ["Posters on TMDB", "/images/posters"]]) {
+    const link = film.getByRole("link", { name, exact: true });
+    await expect(link).toHaveAttribute("href", "https://www.themoviedb.org/movie/579974" + suffix);
+    await expect(link).toHaveAttribute("rel", /\bnoreferrer\b/);
+  }
+  await button(film, "Watch later").tap();
+  await expect(button(film, "Saved")).toHaveAttribute("aria-pressed", "true");
+  await checkWidth(page);
+  expect(requests).toEqual([]);
+});
+
+test("external TMDB search is opt-in and only a movie number can leave a pasted link", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const requests: string[] = [];
+  await page.route((url) => /(^|\.)(themoviedb|tmdb|wikidata)\.org$/.test(url.hostname) ||
+    url.pathname === "/v1/catalog", (route) => {
+    requests.push(decodeURIComponent(route.request().url()));
+    return route.fulfill({ json: { results: { bindings: [] } } });
+  });
+  await button(page.getByRole("banner"), "Search movies").tap();
+  const search = await checkSheet(page, "Search movies");
+  const input = search.getByRole("textbox");
+  await input.fill("Love & Friendship");
+  const site = search.getByRole("link", { name: "Search TMDB" });
+  await expect(site).toHaveAttribute("href", "https://www.themoviedb.org/search/movie?query=Love+%26+Friendship");
+  await expect(site).toHaveAttribute("rel", /\bnoreferrer\b/);
+  await input.fill("https://www.themoviedb.org.example.org/movie/579974?tracking=private");
+  await input.press("Enter");
+  await expect(site).toHaveCount(0);
+  await expect(button(search, "Search Wikidata")).toHaveCount(0);
+  await input.fill("https://www.themoviedb.org/movie/987654321-private-slug?tracking=private");
+  await input.press("Enter");
+  await expect(site).toHaveCount(0);
+  await expect(search.getByText(/The link stays here/)).toBeVisible();
+  expect(requests).toEqual([]);
+  await button(search, "Search Wikidata").tap();
+  await expect(search.getByRole("status")).toContainText("Wikidata · No matches");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toContain("query.wikidata.org/sparql");
+  expect(requests[0]).toContain("987654321");
+  expect(requests[0]).not.toMatch(/private|tracking|themoviedb/);
+});
+
 test("Indian cinema filters, Telugu search, poster credits and saved films work offline", async ({ page }) => {
   await button(page, "Indian cinema").tap();
   await expect(button(page, "Indian cinema")).toHaveAttribute("aria-pressed", "true");
