@@ -163,9 +163,14 @@ test("TMDB failure leaves local matches, manual entry and an explicit Wikidata f
 
 test("new releases open from TMDB and shared rankings resolve outside the local catalog", async ({ page }) => {
   await mockCatalog(page);
+  await page.setViewportSize({ width: 320, height: 620 });
   await page.goto("/");
   await page.getByRole("button", { name: "New releases" }).tap();
-  await page.getByRole("button", { name: /^View Sundays on the Pier/ }).tap();
+  const entry = page.getByRole("button", { name: /^View Sundays on the Pier/ });
+  await expect(entry.locator(".tmdb-poster")).toHaveAttribute("data-loaded", "true");
+  await expect(page.locator(".new-releases time").first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await entry.tap();
   await expect(page.getByRole("dialog")).toContainText("Eva Loring");
   await page.getByRole("button", { name: "Close dialog" }).tap();
   await page.goto(`/#friends/tmdb-${second},interstellar`);

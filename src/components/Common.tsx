@@ -56,7 +56,7 @@ export function MovieRow({ movie, onOpen, position, children, subtitle, leading 
       <button className="search-result"
         aria-label={t("viewTitle", { movie: [movie.title, subtitle ?? meta(movie)].filter(Boolean).join(" ") })}
         onClick={() => onOpen(movie)}>
-        {!leading && <Poster movie={movie} />}
+        <Poster movie={movie} />
         <span className="row-info">
           <strong>{movie.title}</strong>{" "}
           <small>{subtitle ?? meta(movie)}</small>

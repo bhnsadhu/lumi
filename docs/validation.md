@@ -1,6 +1,14 @@
 # Release verification
 
-## Current local checkpoint
+## TMDB catalog on December 17, 2026
+
+Lumi now uses the free TMDB developer plan. The application identified the public website and iPhone app together. The [catalog guide](catalog-sources.md#optional-tmdb-catalog) covers attribution, the zero-revenue model and how to disable access. The server credential is absent from both the hosted files and the iPhone bundle.
+
+The [verified checkpoint](https://github.com/bhnsadhu/lumi/actions/runs/50013795898) passed 152 client tests, 45 backend tests, eight interoperability tests, 35 browser journeys, five simulated TMDB checks and 27 account cases. The API also returned real details and artwork for *Interstellar*, *RRR*, *Inception* and *Inside Out 2*. Spanish search from the iPhone origin and French releases from the web origin worked. An unrelated origin received 403.
+
+On the [live website](https://lumi.bhanusadhu.com), fresh WebKit and Chrome sessions decoded posters, found *Inside Out 2* through TMDB, loaded cast and a trailer link, saved the film, and restored its poster after reloading the watchlist. The Credits section showed the TMDB logo and disclaimer. The iPhone Release build compiled without signing. These checks do not cover every film, a physical iPhone or App Store distribution.
+
+## Earlier local checkpoint
 
 The client passed TypeScript and 133 unit tests. The backend passed 33 tests, including six for the operator role and cases with controlled identity responses. Seven interoperability tests passed. Six use the API and PostgreSQL, and one exercises every catalog entry against the sync rules. The optimized development and account-enabled builds each passed 33 Chrome and iPhone WebKit journeys. The Mac entered sleep during local testing. Two WebKit checks needed retries on the final local run. The [remote run](https://github.com/bhnsadhu/lumi/actions/runs/49171827624) passed all 33 and the 27 account cases without retries. On the configured build the Friends checks covered real sign-in and reset forms and signup accessibility without submitting credentials. The development build exercised local examples. A separate suite passed 27 iPhone WebKit account cases with simulated identities, including signup delivery failure, sign-out failures, switching accounts, invitation retention and deletion recovery. Intermittent taps during credential-sheet motion prompted a test change that waits for animation completion. All eight additional attempts at the two affected cases passed.
 
