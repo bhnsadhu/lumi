@@ -8,7 +8,7 @@ iPhone-first web app, with a bundled Capacitor iOS app for Xcode and future App 
 
 ## Confirmed brief
 
-Lumi brings Beli-style personal ranking and social discovery to movies. Its visual direction takes cues from Beacons’ current product and iPhone interfaces. The founder intends to grow Lumi into a lasting business; the first release should establish usefulness before monetization. No money may be spent on this work, and no paid service may be added. Tested changes go to main throughout development.
+Lumi brings Beli-style personal ranking and social discovery to movies. Its visual direction takes cues from Beacons’ current product and iPhone interfaces. Lumi is a free project for people to use, with no ads, subscriptions or revenue goal. No money may be spent on this work, and no paid service may be added. Tested changes go to main throughout development.
 
 ## People and purpose
 
@@ -16,7 +16,7 @@ After watching a film, remember how it compares with films you know. Before movi
 
 ## Primary workflows
 
-1. Find a film in the bundled catalog, by searching Wikidata or through manual entry. Browse Indian cinema and filter movies by their original languages.
+1. Find a film in the bundled catalog, through online search or through manual entry. Wikidata is always available as a search option. The optional TMDB catalog requires permission for public use. Browse Indian cinema and filter movies by their original languages.
 2. Bookmark it for later, or choose liked, okay or disliked and place it through comparisons.
 3. Filter a watchlist by film language, genre and runtime; rank a watched film to remove its bookmark.
 4. Create an optional email/password account, verify the email and synchronize a private library across installations. Resolve conflicting edits explicitly.
@@ -35,7 +35,7 @@ After watching a film, remember how it compares with films you know. Before movi
 - Unknown facts remain unknown. Zero runtime must never be shown as a factual duration.
 - Guest native and browser libraries are separate. An account can import a guest library with confirmation; signed-in installations share its cloud library. Export and restore also work without an account.
 - Social access requires verified email and the recipient's approval. Blocking removes both directions of access. Reporting and in-app account deletion are required launch features.
-- Films with a verified poster show it with credits. Other films use original typography and illustration. Remote metadata cannot supply arbitrary image URLs to the interface.
+- Films with a credited local poster keep it. With TMDB enabled, other films can show posters fetched from the approved image host. Original illustrations and title cards work offline. Imported metadata cannot supply image URLs.
 - Site pages have no maker credits or developer-repository links. Help and privacy remain accessible.
 
 ## Product principles
@@ -48,4 +48,4 @@ The [account-enabled release](https://lumi-ba457.web.app) uses static Firebase H
 
 Named crawler blocks and query-route exclusions ship in robots.txt. The unused Vercel project retains its crawler-deny setting and has automatic deployments disconnected. Account endpoints reject unauthenticated calls before database access; public catalog calls are bounded and cached.
 
-The signed iPhone app bundles the production website locally. Real accounts, sync and friends are required for the first App Store release. Two disposable accounts passed live recovery, sync and friendship checks. Physical-device tests, moderation operations, current release assets, privacy answers and a reviewed listing remain open. Hold upload and submission until product readiness. See [release preparation](docs/ios-release.md), [product decisions](docs/product-decisions.md) and [business direction](docs/business.md).
+The signed iPhone app bundles the production website locally. Real accounts, sync and friends are required for the first App Store release. Two disposable accounts passed live recovery, sync and friendship checks. Physical-device tests, moderation operations, current release assets, privacy answers and a reviewed listing remain open. Hold upload and submission until product readiness. See [release preparation](docs/ios-release.md), [product decisions](docs/product-decisions.md) and [project scope](docs/business.md).

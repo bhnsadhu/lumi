@@ -90,7 +90,7 @@ export function Profile({ actions, onReset, onRestore }: {
         <h2>{t("homeScreen")}</h2>
         <p>{t("homeScreenHint")}</p>
       </section>}
-      <p className="privacy">{t("searchPrivacy")}</p>
+      <p className="privacy">{t(tmdbEnabled ? "searchPrivacy" : "searchNotice")}</p>
       {tmdbEnabled && <section className="privacy" aria-labelledby="credits-heading">
         <div className="title-row">
           <h2 id="credits-heading">{credits[language].heading}</h2>

@@ -14,7 +14,7 @@ For the US launch, [publication by 1930](https://cspd.law.duke.edu/publicdomaind
 
 The producer credits on [Kaante](https://commons.wikimedia.org/wiki/File:Kaante_Official_Poster.jpg), [Devadasu](https://commons.wikimedia.org/wiki/File:YVS_Devadasu_02.png) and [Lahiri Lahiri Lahirilo](https://commons.wikimedia.org/wiki/File:Lahiri_Lahiri_Lahiri_Lo.jpg) include archived permission records. Each image keeps its own Creative Commons license. Preserve the attribution, source, license, notices and modification history on redistribution. Review [distribution restrictions](https://creativecommons.org/faq/#can-i-use-effective-technological-measures-such-as-drm-when-i-share-cc-licensed-material) before any App Store upload. The web files are publicly accessible without authentication or DRM.
 
-Six Indian movies have original illustrations, including *RRR* and *3 Idiots*. Other films without poster art use a stable geometric design. The app loads artwork only from its own bundle. Imported data cannot add image URLs.
+Six Indian movies have original illustrations, including *RRR* and *3 Idiots*. Other films without poster art use a stable geometric design. Default builds load artwork only from the app bundle. Imported data cannot add image URLs.
 
 ## Finding more posters at no cost
 
@@ -31,9 +31,26 @@ Before adding any image, check the exact film and edition, the original publishe
 
 ## Poster galleries
 
-The [gallery index](../src/data/galleries.json) uses the public [Wikidata film identifier P4947](https://www.wikidata.org/wiki/Property:P4947). A visible **Posters on TMDB** link opens an external gallery when the film has a single mapping and no local poster. There is no remote image request while browsing. Gallery availability, titles and individual posters can change. No TMDB API keys or images are bundled. Review [TMDB’s commercial terms](https://www.themoviedb.org/api-terms-of-use) before any integration.
+The [gallery index](../src/data/galleries.json) uses the public [Wikidata film identifier P4947](https://www.wikidata.org/wiki/Property:P4947). A visible **Posters on TMDB** link opens an external gallery when the film has a single mapping and no local poster. With the API disabled, browsing makes no remote image requests. A fresh Wikidata query can also supply a single validated gallery number for the current session. Gallery availability, titles and individual posters can change. No TMDB API keys or images are bundled. The mapping covers 6,322 of 6,545 bundled titles. Gallery numbers identify films and cannot guarantee artwork availability.
 
 Rebuild with `node scripts/catalog/galleries.mjs --refresh /tmp/lumi-galleries`. Use a fresh directory for a new snapshot, or the existing one after a network interruption. Observe Retry-After before resuming. `--offline` requires a complete cache. `--partial` is for local testing of completed batches.
+
+## Optional TMDB catalog
+
+**Public access is pending.** TMDB's [registration flow](https://www.themoviedb.org/settings/api/request) asks whether the project is exclusively for personal use. The [API terms](https://www.themoviedb.org/api-terms-of-use) allow TMDB to classify some free public services as commercial. Lumi requested written permission for the public website and iPhone app on December 17, 2026. Keep the feature off until the relevant release has free coverage. Do not start a subscription or add a payment card.
+
+### Activation
+
+1. Keep the confirmation and the issued read token outside the repository. Configure `TMDB_READ_TOKEN` only in the existing [Neon function](../backend/neon.ts). Deploy the API before publishing a client. The server checks allowed origins and rejects query strings. Catalog calls never require account credentials or a database connection.
+2. Set `VITE_TMDB_ENABLED=true` in the selected public release settings alongside `VITE_LUMI_API_URL`. The switch defaults to false. Use the same configuration for the web and iPhone builds only if both are covered. Run `npm run build:release` to check the live catalog for a valid poster path as well as the account checks. Confirm actual image decoding on each platform, fallback art with images blocked, and the TMDB credit under **You → Credits**.
+3. Follow the [web](deployment.md) and [iPhone](ios-release.md) release procedures. To turn off provider traffic, disable the switch and rebuild. To stop older clients accessing the catalog, explicitly clear the server token as well. The function configuration preserves an existing token if it is omitted during an update.
+
+### How titles and artwork load
+
+- The [catalog client](../src/lib/tmdb.ts) sends a search only on submit. It sends up to 160 characters and a language, with at most ten pages per query. Local filters, manual entry and the separate Wikidata button remain available. TMDB IDs map to the existing Lumi IDs where available. New titles use `tmdb-<number>`. The app does not merge unrelated films by title and year alone.
+- Near the viewport, posters without credited local art share batches of up to 12 IDs. The [server](../backend/catalog.ts) limits concurrency to four lookups, applies a six-second deadline, caches search and release responses for five minutes and movie details for an hour, and honors backoff. A warm instance holds at most 256 responses. The client accepts only validated JPEG paths on the TMDB image host. It keeps title art visible until the image loads. Trailer links open official YouTube trailers on request.
+- Backups, account sync and shared lists use IDs for TMDB-only records. The device keeps basic details for up to 1,000 referenced titles for 30 days per library. It clears a signed-in cache on sign-out. Searches stay out of this cache. An expired entry appears as its TMDB number until it can be resolved. Recent releases have a separate 60-day window. Older app versions do not understand TMDB-only IDs.
+- Run `npm test`, `npm test --prefix backend`, `npm run test:interop --prefix backend` and `npm run test:tmdb` without a key. The WebKit tests use local images and simulated API responses. They cannot establish provider permission or live coverage.
 
 ## Starter film references
 

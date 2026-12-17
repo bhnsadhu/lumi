@@ -11,7 +11,7 @@ The [workflow](../.github/workflows/check.yml) verifies changes without publishi
 Use Node 24 with the [client settings](ios-release.md#bundling-the-live-account-client) on the release machine. Use the official Firebase CLI installed at user scope. Verify the project is on Spark without linked billing before publishing. Keep Cloud Functions, App Hosting and billing disabled. The [cost limits](costs.md) apply even during testing.
 
 1. Check the commit and the GitHub test run. Validate provider changes separately with the [live account procedure](live-checks.md).
-2. Build the release and verify the license bundle. Use the same four public settings for the web and iPhone clients. Only the API needs database access.
+2. Build the release and verify the license bundle. Use the same four public account settings for the web and iPhone clients. Keep the optional [catalog switch](catalog-sources.md#optional-tmdb-catalog) off until the release is covered. Only the API needs database access.
 3. Publish only the contents of `dist`. The [Hosting configuration](../firebase.json) revalidates HTML and caches content-hashed assets for one year.
 4. Confirm the homepage script matches `dist/index.html`. In a new iPhone browser session check guest persistence, account forms, help and privacy in all three languages. Verify an unauthenticated library read returns 401 and an unrelated origin gets 403. Verify the correct release over HTTPS before directing people to it.
 
@@ -31,6 +31,6 @@ The [advanced setup](https://firebase.google.com/docs/hosting/custom-domain) ver
 
 ## Traffic and private data
 
-The [crawler rules](../public/robots.txt) block named bulk crawlers and query strings. The unused Vercel project is disconnected and denies automated crawlers. This setting applies only on Vercel. Keep the site static, use hash navigation and keep every account endpoint authenticated. Catalog requests are bounded and go directly to Wikidata.
+The [crawler rules](../public/robots.txt) block named bulk crawlers and query strings. The unused Vercel project is disconnected and denies automated crawlers. This setting applies only on Vercel. Keep the site static, use hash navigation and keep every account endpoint authenticated. Wikidata lookups go directly to Wikimedia. Enabled TMDB builds use a bounded anonymous POST endpoint for film details and load images directly from the provider.
 
 The API accepts only the public domain, Lumi's two default Firebase Hosting addresses and the installed Capacitor origin by default. Each origin has its own sign-in session. Test the [server grants](backend.md) separately from the browser checks and never put a server or moderator credential in a client configuration.

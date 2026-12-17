@@ -1,6 +1,6 @@
-# A business around choosing the next movie
+# Lumi’s free public release
 
-**Launch Lumi free.** Start with people who watch movies together and already trade recommendations. The first test is whether one person can build a useful list alone. The next is whether sharing that list changes what two people watch. A recurring paid service makes sense only if the second problem keeps coming back.
+Lumi is a free web and iPhone project. Keep it ad-free with no paid features. The earlier revenue experiments below are archived research. They are outside the current plan. Access to the [optional TMDB catalog](catalog-sources.md#optional-tmdb-catalog) depends on permission for public distribution, even for a free app.
 
 ## What Beli actually offers
 
@@ -10,7 +10,7 @@ Beli’s [subscriber terms](https://beliapp.com/paid-guides-terms-subscriber) de
 
 The transferable idea is that a personal collection can become useful to someone else. A restaurant club’s price tells us little about what people will pay for movie recommendations.
 
-## Launch sequence
+## Earlier launch research
 
 These are proposed tests and decision thresholds. Lumi has no measured conversion rate or revenue forecast.
 
