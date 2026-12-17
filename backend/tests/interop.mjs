@@ -240,3 +240,27 @@ test("a lost acknowledgement cannot rebase an unsent draft over another device",
   assert.equal((await remote.get()).library.notes.whiplash, "my draft");
   reopened.close();
 });
+
+test("TMDB-only choices survive sync and restore without copying catalog data", async () => {
+  const api = connection();
+  const sync = new AccountSync("tmdb-viewer", api, memory());
+  await sync.sync();
+  const film = registerMovie({ id: "tmdb-887766", title: "Temporary title", year: 2024,
+    genres: ["Drama"], runtime: 95, director: "", description: "Temporary plot", poster: "" });
+  const saved = { ...emptyLibrary(), watchlist: [film.id], notes: { [film.id]: "Watch Tuesday" } };
+  sync.update(saved);
+  await sync.sync();
+  const first = await api.get();
+  assert.deepEqual(first.library.watchlist, [film.id]);
+  assert.deepEqual(first.library.movies, []);
+  assert.ok(!JSON.stringify(first).includes("Temporary"));
+  const ranked = rankMovie(sync.getSnapshot().library, film.id, "liked", 0);
+  sync.update(ranked, true);
+  await sync.sync();
+  const final = await api.get();
+  assert.deepEqual(visibleRanking(final.library), [film.id]);
+  assert.equal(final.library.notes[film.id], "Watch Tuesday");
+  assert.deepEqual(final.library.watchlist, []);
+  assert.ok(!JSON.stringify(final).includes("Temporary"));
+  sync.close();
+});

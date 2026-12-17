@@ -38,7 +38,7 @@ include(india, true);
 include(world, false);
 
 export function filmLanguages(id: string): string[] {
-  return facts.get(id)?.languages ?? (/^(custom-|wd-)/.test(id) ? remoteLanguages(id) : ["en"]);
+  return facts.get(id)?.languages ?? (/^(custom-|wd-|tmdb-)/.test(id) ? remoteLanguages(id) : ["en"]);
 }
 
 export function languageList(id: string, locale: string): string {

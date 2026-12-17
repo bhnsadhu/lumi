@@ -26,7 +26,7 @@ export function languageName(code: string, locale: string) {
   return names.get(locale)!.of(code) ?? code;
 }
 
-// Only cache facts for verified Wikidata matches for this session.
+// Only cache facts for verified catalog matches for this session.
 // Keep search details out of private backups and the account protocol.
 const remote = new Map<string, string[]>();
 export function rememberLanguages(id: string, codes: string[]) {

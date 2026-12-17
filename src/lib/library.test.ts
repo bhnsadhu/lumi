@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("./movies", () => ({
+vi.mock("./movies", async (original) => ({
+  tmdbId: (await original<typeof import("./movies")>()).tmdbId,
   isRemoteMovie: () => false,
   getMovie: (id: string) => movies.find((movie) => movie.id === id),
   movies: [

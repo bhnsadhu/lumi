@@ -271,6 +271,7 @@ export function clearRegisteredMovies(): void {
   added.clear();
 }
 const manualId = /^custom-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+export const tmdbId = /^tmdb-[1-9]\d{0,9}$/;
 export const wikidataId = /^wd-Q[1-9]\d{0,10}$/;
 
 export function isReleaseDate(date: unknown): date is string {
@@ -297,7 +298,7 @@ export function validateMovie(input: unknown): Movie | null {
   if (typeof id !== "string") return null;
   const original = bundled.get(aliases.get(id) || id);
   if (original) return original;
-  if (!isRemoteMovie(id) || typeof entry.title !== "string") return null;
+  if ((!isRemoteMovie(id) && !tmdbId.test(id)) || typeof entry.title !== "string") return null;
   const title = entry.title.trim();
   const { year = 0, runtime = 0, director = "", description = "", genres = [] } = entry;
   if (
@@ -313,6 +314,7 @@ export function validateMovie(input: unknown): Movie | null {
     id, title, year, runtime, director: director.trim(), description: description.trim(),
     genres: [...new Set<string>(genres)], poster: "",
     ...(isReleaseDate(entry.releaseDate) ? { releaseDate: entry.releaseDate } : {}),
+    ...(tmdbId.test(id) ? { source: `https://www.themoviedb.org/movie/${id.slice(5)}` } : {}),
     ...(wikidataId.test(id) ? { source: `https://www.wikidata.org/wiki/${id.slice(3)}` } : {}),
   };
 }
@@ -320,7 +322,7 @@ export function validateMovie(input: unknown): Movie | null {
 export function registerMovie(movie: Movie): Movie {
   const validated = validateMovie(movie);
   if (!validated) throw new Error("Invalid movie");
-  if (isRemoteMovie(validated)) added.set(validated.id, validated);
+  if (isRemoteMovie(validated) || tmdbId.test(validated.id)) added.set(validated.id, validated);
   return validated;
 }
 

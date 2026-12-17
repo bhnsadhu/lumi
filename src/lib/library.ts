@@ -1,5 +1,5 @@
 import { providers, type ProviderId } from "./streaming";
-import { getMovie, isRemoteMovie, movies, registerMovie, validateMovie, type Movie } from "./movies";
+import { getMovie, isRemoteMovie, movies, registerMovie, tmdbId, validateMovie, type Movie } from "./movies";
 
 export const reactions = ["liked", "okay", "disliked"] as const;
 export type Reaction = typeof reactions[number];
@@ -47,7 +47,7 @@ function sanitizeLibrary(value: unknown): Library {
       if (movie && isRemoteMovie(movie)) extra.set(movie.id, movie);
     }
   }
-  const knownMovie = (id: string) => staticIds.has(id) || extra.has(id);
+  const knownMovie = (id: string) => staticIds.has(id) || tmdbId.test(id) || extra.has(id);
   const ranked = uniqueStrings(value.ranked).filter(knownMovie);
   const rankedIds = new Set(ranked);
   const watchlist = uniqueStrings(value.watchlist)
@@ -103,6 +103,13 @@ export function serializeLibrary(library: Library): string {
 /** Register imported metadata only after the user confirms replacement. */
 export function hydrateLibrary(library: Library): Library {
   library.movies?.forEach((movie) => registerMovie(movie));
+  // Keep the person's list intact even on a new device without a catalog connection.
+  for (const id of [...library.watchlist, ...library.ranked, ...Object.keys(library.notes)]) {
+    if (tmdbId.test(id) && !getMovie(id)) {
+      registerMovie({ id, title: "TMDB #" + id.slice(5), director: "", runtime: 0,
+        year: 0, genres: [], description: "", poster: "" });
+    }
+  }
   return library;
 }
 
