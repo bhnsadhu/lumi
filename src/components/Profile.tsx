@@ -1,3 +1,4 @@
+import { tmdbEnabled } from "../lib/tmdb";
 import { ProfileServices } from "./Streaming";
 import { exportLibraryFile, isShareCancellation } from "../lib/platform";
 import { useRef } from "react";
@@ -90,7 +91,7 @@ export function Profile({ actions, onReset, onRestore }: {
         <p>{t("homeScreenHint")}</p>
       </section>}
       <p className="privacy">{t("searchPrivacy")}</p>
-      <section className="privacy" aria-labelledby="credits-heading">
+      {tmdbEnabled && <section className="privacy" aria-labelledby="credits-heading">
         <div className="title-row">
           <h2 id="credits-heading">{credits[language].heading}</h2>
           <a className="text-button" href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer">
@@ -99,7 +100,7 @@ export function Profile({ actions, onReset, onRestore }: {
         </div>
         <p>{credits[language].sources}</p>
         <p lang="en" style={{ marginTop: 8 }}>This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</p>
-      </section>
+      </section>}
     </>
   );
 }

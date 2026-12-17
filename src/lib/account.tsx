@@ -9,6 +9,7 @@ import { AccountSync, type SyncSnapshot } from "./account-sync";
 import { emptyLibrary, hydrateLibrary, readLibrary, saveLibrary, type Library } from "./library";
 import { clearRegisteredMovies } from "./movies";
 import { clearMovieSearchCache } from "./movie-search";
+import { purgeTmdbTitles } from "./tmdb-titles";
 import { startNativeApp } from "./native-app";
 import { forgetInvitation } from "./invitations";
 import { accountMessages } from "./account-messages";
@@ -87,6 +88,7 @@ function useAccountController() {
 
   function clearAccount() {
     publishDelivery(null);
+    if (identity.current) purgeTmdbTitles(identity.current.uid);
     const previous = store.current;
     store.current = null;
     previous?.close();
@@ -146,6 +148,7 @@ function useAccountController() {
     const reason = pendingExit(uid);
     if (reason === "erasure_pending") return recoverDeletion(uid);
     if (reason) {
+      purgeTmdbTitles(uid);
       setExit({ reason, busy: false });
       return;
     }

@@ -1,5 +1,6 @@
+import { tmdbEnabled, tmdbReleases } from "./tmdb";
 import { cachedMovieRequest, fetchMovieDetails, requestWikidata } from "./movie-search";
-import { getMovie, isReleaseDate, registerMovie, validateMovie, wikidataId, type Movie } from "./movies";
+import { getMovie, isReleaseDate, registerMovie, tmdbId, validateMovie, wikidataId, type Movie } from "./movies";
 
 const day = 86_400_000;
 function releaseWindow() {
@@ -56,7 +57,7 @@ export function currentReleases(movies: Movie[]): Movie[] {
 function saveSnapshot(language: string, movies: Movie[]) {
   const rows: ReleaseFacts[] = [];
   for (const { id, releaseDate, title, director, runtime, genres } of movies) {
-    if (wikidataId.test(id) && releaseDate && !unsafeLabel.test(title) && !unsafeLabel.test(director)) {
+    if ((wikidataId.test(id) || tmdbId.test(id)) && releaseDate && !unsafeLabel.test(title) && !unsafeLabel.test(director)) {
       rows.push([id, releaseDate, title, director, runtime, genres]);
     }
   }
@@ -71,7 +72,7 @@ function saveSnapshot(language: string, movies: Movie[]) {
 function readFacts(row: unknown): Movie | null {
   if (!Array.isArray(row) || row.length !== 6) return null;
   const [id, releaseDate, title, director, runtime, genres] = row;
-  if (typeof id !== "string" || !wikidataId.test(id) || !isReleaseDate(releaseDate) ||
+  if (typeof id !== "string" || (!wikidataId.test(id) && !tmdbId.test(id)) || !isReleaseDate(releaseDate) ||
       typeof title !== "string" || unsafeLabel.test(title) ||
       typeof director !== "string" || unsafeLabel.test(director)) return null;
   const movie = validateMovie({ id, releaseDate, title, director, runtime, genres, year: Number(releaseDate.slice(0, 4)) });
@@ -120,6 +121,17 @@ export async function recentMovies(locale: string, signal?: AbortSignal): Promis
   const language = releaseLanguage(locale);
   const dates = releaseWindow();
   return cachedMovieRequest(`releases:${language}:${dates[0]}`, signal, async (requestSignal) => {
+    if (tmdbEnabled) {
+      // Avoid copying transient details into the bundled or synced Wikidata facts.
+      const batch = await tmdbReleases(language, requestSignal).catch(() => null);
+      requestSignal.throwIfAborted();
+      if (batch) {
+        const recent = currentReleases(batch).sort(newestFirst);
+        saveSnapshot(language, recent);
+        for (const movie of recent) if (tmdbId.test(movie.id)) registerMovie(movie);
+        return recent;
+      }
+    }
     // An explicit date set bounds the index lookup. Sitelinks measure how many
     // Wikimedia pages cover a film and favor records with translated titles.
     const query = `SELECT ?film (MIN(?date) AS ?first) ?links WHERE {

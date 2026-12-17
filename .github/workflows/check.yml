@@ -39,4 +39,5 @@ jobs:
       - run: node scripts/check-listing.mjs
       - run: npx playwright install --with-deps chromium webkit
       - run: npm run test:e2e
+      - run: npm run test:tmdb
       - run: npm run test:accounts

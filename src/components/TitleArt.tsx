@@ -1,7 +1,10 @@
 import { getArt, illustratedCell } from "../lib/artwork";
 import indiaAtlas from "../art/indian-cinema.jpg";
-import { memo, useId, type ReactNode } from "react";
+import { memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useLocale } from "../lib/i18n";
+import { tmdbEnabled, tmdbImage, useTmdbFilm } from "../lib/tmdb";
 import type { Movie } from "../lib/movies";
+import "./FilmMedia.css";
 
 // Artwork shares a 240 × 360 canvas. The upper right can be covered by the save control.
 type Cover = {
@@ -336,6 +339,38 @@ const landscapePrints = new Map([
   ["wd-Q1156836", { title: "October", paper: "#161c34", ink: "#f3e9d3" }],
 ]);
 
+function PosterImage({ id, size }: { id: string; size: "w342" | "w500" }) {
+  const { language } = useLocale();
+  const [loaded, setLoaded] = useState("");
+  const [failed, setFailed] = useState("");
+  const film = useTmdbFilm(id, language, true);
+  const src = film?.poster && tmdbImage(film.poster, size);
+  if (!src || src === failed) return null;
+  return <img key={src} className="tmdb-poster" src={src} alt=""
+    loading="lazy" decoding="async" crossOrigin="anonymous" referrerPolicy="no-referrer" data-loaded={loaded === src}
+    onLoad={() => setLoaded(src)} onError={() => setFailed(src)} />;
+}
+
+// Release the subscription when a poster leaves the viewport. Long lists
+// must not keep requesting evicted entries as the reader scrolls.
+function RemotePoster({ id }: { id: string }) {
+  const frame = useRef<HTMLSpanElement>(null);
+  const [size, setSize] = useState<"w342" | "w500">();
+  useEffect(() => {
+    if (!frame.current || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      const latest = entries[entries.length - 1];
+      const width = latest.boundingClientRect.width * window.devicePixelRatio;
+      setSize(latest.isIntersecting ? (width > 400 ? "w500" : "w342") : undefined);
+    }, { rootMargin: "120px 0px" });
+    observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, []);
+  return <span className="poster-overlay" ref={frame}>
+    {size && <PosterImage id={id} size={size} />}
+  </span>;
+}
+
 export const TitleArt = memo(function TitleArt({ movie }: { movie: Movie }) {
   const id = useId();
   const art = getArt(movie.id);
@@ -355,6 +390,7 @@ export const TitleArt = memo(function TitleArt({ movie }: { movie: Movie }) {
   }}>
     <span className="poster-title dynamic" data-title={movie.title}
       style={{ fontSize: movie.title.length > 16 ? "12cqi" : movie.title.length < 5 ? "26cqi" : "17cqi" }} />
+    {tmdbEnabled && <RemotePoster key={movie.id} id={movie.id} />}
   </span>;
   const starter = Object.hasOwn(covers, movie.id);
   const cover = starter ? covers[movie.id] : catalogCover(movie.id, movie.title);
@@ -369,5 +405,6 @@ export const TitleArt = memo(function TitleArt({ movie }: { movie: Movie }) {
     </svg>
     <span className={starter ? "poster-title" : "poster-title dynamic"} data-title={cover.lines ?? movie.title}
       style={{ fontSize: `${cover.size}cqi` }} />
+    {tmdbEnabled && !movie.id.startsWith("custom-") && <RemotePoster key={movie.id} id={movie.id} />}
   </span>;
 });

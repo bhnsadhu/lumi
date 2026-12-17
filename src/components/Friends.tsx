@@ -4,7 +4,7 @@ import { Check, ChevronRight, Copy, Heart, Plus, Share2 } from "lucide-react";
 import { type Library } from "../lib/library";
 import { useLocale } from "../lib/i18n";
 import { lookupMovies } from "../lib/movie-search";
-import { getMovie, movies, wikidataId, type Movie } from "../lib/movies";
+import { getMovie, movies, tmdbId, wikidataId, type Movie } from "../lib/movies";
 import { lookup, MovieRow, Save, SheetBody, type Actions } from "./Common";
 import { SharedList } from "./SharedList";
 import { SocialFriends } from "./SocialFriends";
@@ -25,7 +25,7 @@ function toggle(list: string[], id: string) {
 }
 
 function shareable(id: string) {
-  return wikidataId.test(id) || movies.some((movie) => movie.id === id);
+  return wikidataId.test(id) || tmdbId.test(id) || movies.some((movie) => movie.id === id);
 }
 
 function FromLink({ actions, hash }: { actions: Actions; hash: string }) {

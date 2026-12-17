@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Bookmark, CircleUserRound, Compass, ListOrdered, Plus, Search, Users } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { LocaleProvider, useLocale } from "./lib/i18n";
@@ -6,7 +6,8 @@ import {
   emptyLibrary, rankMovie, undoUnrank, unrankMovie,
   type Library, type Reaction,
 } from "./lib/library";
-import { type Movie } from "./lib/movies";
+import { getMovie, tmdbId, type Movie } from "./lib/movies";
+import { watchTmdbTitles } from "./lib/tmdb-titles";
 import { type Actions, Sheet, SheetBody } from "./components/Common";
 import { Collections } from "./components/Collections";
 import { Friends, SampleProfile, ShareRankings, type Sample } from "./components/Friends";
@@ -49,9 +50,15 @@ function Lumi() {
   const [hash, setHash] = useState(location.hash);
   const route = hash.slice(1).split("/")[0] as View;
   const view: View = Object.hasOwn(tabs, route) ? route : "discover";
-  const { library } = account;
+  const [titleRevision, refreshTitles] = useReducer((revision: number) => revision + 1, 0);
+  useLayoutEffect(() => watchTmdbTitles(account.user?.uid, account.library, refreshTitles),
+    [account.user?.uid, account.library]);
+  // Refresh memoized lists and filters when a title arrives without editing the library.
+  const library = useMemo(() => ({ ...account.library }), [account.library, titleRevision]);
   const [history, setHistory] = useState<Screen[]>([]);
-  const screen = history.at(-1);
+  const active = history.at(-1);
+  const screen = active && "movie" in active && tmdbId.test(active.movie.id)
+    ? { ...active, movie: getMovie(active.movie.id) ?? active.movie } : active;
   const [query, setQuery] = useState("");
   // Untouched fields follow sync. Only an actual edit needs a private draft.
   const [draft, setDraft] = useState<{ base: string; text: string } | null>(null);

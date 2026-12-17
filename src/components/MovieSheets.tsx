@@ -1,22 +1,26 @@
 import { getArt, posterGallery } from "../lib/artwork";
-import { normalizeSearch as normalize } from "../lib/film-languages";
+import { languageName } from "../lib/film-languages";
 import { filmIndex, languageList, matchFilms } from "../lib/catalog";
 import { Reason, WatchOptions } from "./Streaming";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bookmark, Check, ChevronRight, ExternalLink, Globe, ListOrdered, Plus, Search, X } from "lucide-react";
+import { Bookmark, Check, ChevronRight, ExternalLink, Globe, ListOrdered, Play, Plus, Search, X } from "lucide-react";
 import { useLocale } from "../lib/i18n";
 import { type Library } from "../lib/library";
 import { onlineSearchEnabled, searchMovies } from "../lib/movie-search";
 import { savedReleases } from "../lib/releases";
-import { genres, movies, registerMovie, type Movie } from "../lib/movies";
+import { formatRuntime, genres, isReleaseDate, movies, registerMovie, type Movie } from "../lib/movies";
 import { synopses } from "../lib/synopses";
-import { lookup, meta, MovieRow, Poster, SheetBody, type Actions } from "./Common";
+import { searchTmdb, tmdbEnabled, tmdbImage, useTmdbFilm, type TmdbFilm } from "../lib/tmdb";
+import { lookup, MovieRow, Poster, SheetBody, type Actions } from "./Common";
 
 type SearchState = {
   query: string;
   language: string;
+  provider: "tmdb" | "wikidata";
   results: Movie[];
-  error?: boolean;
+  page: number;
+  more: boolean;
+  status: "loading" | "done" | "error";
 };
 
 export function SearchMovies({ library, forRanking, query, onQuery, onPick, onManual }: {
@@ -30,26 +34,41 @@ export function SearchMovies({ library, forRanking, query, onQuery, onPick, onMa
   const { t, language, genreName } = useLocale();
   const input = useRef<HTMLInputElement>(null);
   const [online, setOnline] = useState<SearchState>();
-  const [request, setRequest] = useState<{ term: string; language: string }>();
+  const request = useRef<AbortController | null>(null);
   const term = query.trim();
   const [limit, setLimit] = useState(24);
   const canSearch = onlineSearchEnabled && term.length >= 2;
-  const remote = request && request.term === term && request.language === language;
-  useEffect(() => {
-    if (!request || !remote) return;
-    const controller = new AbortController();
-    void searchMovies(request.term, request.language, controller.signal).then(
-      (results) => {
-        if (!controller.signal.aborted) setOnline({ query: request.term, language: request.language, results });
-      },
-      () => {
-        if (!controller.signal.aborted) setOnline({ query: request.term, language: request.language, results: [], error: true });
-      },
-    );
-    return () => controller.abort();
-  }, [request, remote]);
+  const result = online?.query === term && online.language === language ? online : undefined;
+  const loading = result?.status === "loading";
+  const failed = result?.status === "error";
+  const showProviders = canSearch && (tmdbEnabled || !result || failed);
+  useEffect(() => () => request.current?.abort(), [term, language]);
 
-  const result = remote && online?.query === term && online.language === language ? online : undefined;
+  async function search(provider: SearchState["provider"], append = false) {
+    if (!canSearch || (provider === "tmdb" && !tmdbEnabled)) return;
+    if (loading && result.provider === provider) return;
+    if (append && (!result?.more || result.provider !== provider)) return;
+    input.current?.blur();
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const previous = append && result ? result
+      : { provider, query: term, language, results: [], page: 0, more: false };
+    const page = previous.page + 1;
+    setOnline({ ...previous, status: "loading" });
+    try {
+      const batch = provider === "tmdb"
+        ? await searchTmdb(term, language, page, controller.signal)
+        : { movies: await searchMovies(term, language, controller.signal), more: false };
+      if (controller.signal.aborted) return;
+      // Both providers resolve known films to their Lumi IDs. Titles and years can coincide.
+      const unique = new Map([...previous.results, ...batch.movies].map((movie) => [movie.id, movie]));
+      setOnline({ ...previous, results: [...unique.values()], page, more: batch.more && page < 10, status: "done" });
+    } catch {
+      if (!controller.signal.aborted) setOnline({ ...previous, status: "error" });
+    }
+  }
+
   // Reuse public records from New releases without a network request or a search history.
   const recent = useMemo(() => savedReleases(language), [language]);
   const local = useMemo(() => {
@@ -61,69 +80,77 @@ export function SearchMovies({ library, forRanking, query, onQuery, onPick, onMa
     return [...items.values()];
   }, [library, recent]);
   const matching = useMemo(() => matchFilms(local, query, language, genreName), [local, query, language, genreName]);
-  const shown = matching.slice(0, limit);
-  const matchedIds = new Set(matching.map(({ id }) => id));
-  for (const candidate of result?.results || []) {
-    if (!matchedIds.has(candidate.id) && !shown.some((movie) => movie.id === candidate.id ||
-      (normalize(movie.title) === normalize(candidate.title) && movie.year === candidate.year))) {
-      shown.push(candidate);
+  const remoteIds = new Set(result?.results.map(({ id }) => id));
+  const remaining = remoteIds.size ? matching.filter((movie) => !remoteIds.has(movie.id)) : matching;
+  function feedback() {
+    if (!term) return t(forRanking ? "rankHint" : "searchHint");
+    if (result?.page) {
+      const source = result.provider === "tmdb" ? "TMDB" : "Wikidata";
+      return remoteIds.size ? `${source} (${remoteIds.size})` : source + " · " + t("noSearchResults", { query: term });
     }
+    if (loading) return t("searching");
+    if (failed) return t(result.provider === "tmdb" ? "tmdbUnavailable" : "searchUnavailable");
+    return matching.length ? t("searchResults") + " (" + matching.length + ")" : t("noLocalResults");
   }
-  const total = shown.length + Math.max(0, matching.length - limit);
-  const loading = remote && !result;
   function change(value: string) {
-    setRequest(undefined);
+    request.current?.abort();
     setOnline(undefined);
     setLimit(24);
+    input.current?.closest(".dialog-body")?.scrollTo(0, 0);
     onQuery(value);
+  }
+  function row(movie: Movie) {
+    return <MovieRow key={movie.id} movie={movie} subtitle={[movie.year, languageList(movie.id, language), movie.director].filter(Boolean).join(" · ")}
+      onOpen={() => onPick(registerMovie(movie))}>
+      {library.ranked.includes(movie.id) ? <small>{t("ranked")}</small>
+        : library.watchlist.includes(movie.id) ? <Bookmark size={19} /> : <ChevronRight size={18} />}
+    </MovieRow>;
   }
   return (
     <SheetBody title={t(forRanking ? "rankMovie" : "search")}>
-      <form className="search-box" onSubmit={(event) => {
+      <form className="search-box" id="movie-search" onSubmit={(event) => {
         event.preventDefault();
-        if (!canSearch || loading || (result && !result.error)) return;
-        input.current?.blur();
-        setOnline(undefined);
-        setRequest({ term, language });
+        if (showProviders) void search(tmdbEnabled ? "tmdb" : "wikidata");
       }}>
         <div className="search-field">
           <Search size={20} />
           <input ref={input} data-focus aria-label={t("search")} placeholder={t("searchPrompt")}
             value={query} onChange={(event) => change(event.target.value)} autoComplete="off"
-            aria-describedby={canSearch && (!remote || result?.error) ? "search-disclosure" : undefined}
+            aria-describedby={showProviders ? "search-disclosure" : undefined}
             autoCapitalize="none" spellCheck={false} enterKeyHint="search" maxLength={160} />
           {query && <button type="button" className="icon-button" aria-label={t("clearSearch")}
             onClick={() => { change(""); input.current?.focus(); }}><X size={18} /></button>}
         </div>
-        {canSearch && (!remote || result?.error) && <>
-          <button className="text-button online-search" type="submit" aria-describedby="search-disclosure">
-            <Globe size={17} /> {t(result?.error ? "retry" : "searchOnline")}
-          </button>
-          <small id="search-disclosure">{t("searchNotice")}</small>
-        </>}
       </form>
-      <div className="search-feedback" role="status">
-        {loading ? t("searching") : result?.error ? t("searchUnavailable") :
-          !term ? t(forRanking ? "rankHint" : "searchHint") :
-            shown.length ? t("searchResults") + " (" + total + ")" :
-              result ? t("noSearchResults", { query: term }) : t("noLocalResults")}
-      </div>
+      {showProviders && <>
+        {tmdbEnabled ? <div className="search-providers">
+          <button className="button primary" type="submit" form="movie-search" aria-describedby="search-disclosure"
+            disabled={loading && result.provider === "tmdb"}>{t("searchTmdb")}</button>
+          <button className="button secondary" type="button" aria-describedby="search-disclosure"
+            disabled={loading && result.provider === "wikidata"} onClick={() => void search("wikidata")}>{t("searchOnline")}</button>
+        </div> :
+          <button className="text-button online-search" type="submit" form="movie-search" aria-describedby="search-disclosure">
+            <Globe size={17} /> {t(failed ? "retry" : "searchOnline")}
+          </button>}
+        <small id="search-disclosure">{t(tmdbEnabled ? "providerNotice" : "searchNotice")}</small>
+      </>}
+      <div className="search-feedback" role="status">{feedback()}</div>
       <button className="text-button manual-link" onClick={onManual}>
         <Plus size={17} /> {t("addMovie")}
       </button>
-      <div className="row-list">
-        {shown.map((movie) => (
-          <MovieRow key={movie.id} movie={movie} subtitle={[movie.year, languageList(movie.id, language), movie.director].filter(Boolean).join(" · ")}
-            onOpen={() => onPick(registerMovie(movie))}>
-            {library.ranked.includes(movie.id) ? <small>{t("ranked")}</small>
-              : library.watchlist.includes(movie.id) ? <Bookmark size={19} /> : <ChevronRight size={18} />}
-          </MovieRow>
-        ))}
-      </div>
-      {matching.length > limit && <button className="button secondary load-films" onClick={() => setLimit(limit + 24)}>
+      {!!result?.results.length && <div className="row-list">{result.results.map(row)}</div>}
+      {result?.more && <>
+        {failed && <p role="status">{t("moreTmdbFailed")}</p>}
+        <button className="button secondary load-films" disabled={loading} onClick={() => void search("tmdb", true)}>
+          {t(loading ? "searching" : failed ? "retry" : "moreTmdb")}
+        </button>
+      </>}
+      {!!remaining.length && !!result?.page && <h3 className="local-matches">{t("localMatches")} ({remaining.length})</h3>}
+      <div className="row-list">{remaining.slice(0, limit).map(row)}</div>
+      {remaining.length > limit && <button className="button secondary load-films" onClick={() => setLimit(limit + 24)}>
         {t("moreResults")}
       </button>}
-      {!shown.length && !loading && <button className="button secondary" onClick={() => change("")}>
+      {!remaining.length && !remoteIds.size && !loading && <button className="button secondary" onClick={() => change("")}>
         {t("clearSearch")}
       </button>}
     </SheetBody>
@@ -173,6 +200,26 @@ export function ManualMovie({ query, onBack, onPick }: {
   );
 }
 
+const filmLabels = {
+  en: { cast: "Cast", trailer: "Watch trailer" },
+  es: { cast: "Reparto", trailer: "Ver tráiler" },
+  fr: { cast: "Distribution", trailer: "Voir la bande-annonce" },
+};
+
+function FilmPreview({ film }: { film: TmdbFilm }) {
+  const { language } = useLocale();
+  const [failed, setFailed] = useState("");
+  const src = tmdbImage(film.backdrop, "w780");
+  const backdrop = src && src !== failed && <img key={src} className="tmdb-backdrop" alt="" src={src}
+    loading="lazy" decoding="async" crossOrigin="anonymous" referrerPolicy="no-referrer" onError={() => setFailed(src)} />;
+  if (!/^[\w-]{11}$/.test(film.trailer)) return backdrop || null;
+  return <a className="tmdb-trailer" target="_blank" rel="noreferrer"
+    href={`https://www.youtube.com/watch?v=${film.trailer}`}>
+    {backdrop}
+    <span><Play size={16} fill="currentColor" /> {filmLabels[language].trailer} <ExternalLink size={14} /></span>
+  </a>;
+}
+
 export function MovieDetail({ movie, actions, onBack, onRemove, note, onChangeNote, onSaveNote }: {
   movie: Movie;
   actions: Actions;
@@ -186,28 +233,31 @@ export function MovieDetail({ movie, actions, onBack, onRemove, note, onChangeNo
   const { library } = actions;
   const index = library.ranked.indexOf(movie.id);
   const saved = library.watchlist.includes(movie.id);
-  const description = language !== "en" ? synopses[language][movie.id] ?? movie.description : movie.description;
+  const film = useTmdbFilm(movie.id, language, true, true);
+  const description = film?.overview || (language !== "en" && synopses[language][movie.id]) || movie.description;
+  const date = movie.releaseDate || film?.releaseDate;
+  const release = isReleaseDate(date)
+    ? new Intl.DateTimeFormat(language, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(date))
+    : movie.year;
+  const runtime = movie.runtime || film?.runtime;
+  const director = movie.director || film?.director;
+  const categories = movie.genres.length ? movie.genres : film?.genres;
   const reaction = library.reactions[movie.id];
-  const languages = languageList(movie.id, language);
+  const languages = languageList(movie.id, language) || (film?.language && languageName(film.language, language));
   const art = getArt(movie.id);
-  const gallery = posterGallery(movie.id);
+  const tmdb = film ? `https://www.themoviedb.org/movie/${film.id}` : movie.id.startsWith("tmdb-") && movie.source;
+  const gallery = !art && !tmdb && posterGallery(movie.id);
   return (
     <SheetBody title={movie.title} onBack={onBack}>
       <div className="film-detail">
         <Poster movie={movie} />
         <div>
-          <strong>{meta(movie)}</strong>
-          {movie.director && <p>{movie.director}</p>}
-          {movie.genres.length > 0 && <p>{movie.genres.map(genreName).join(" · ")}</p>}
+          <strong>{[release, runtime && formatRuntime(runtime)].filter(Boolean).join(" · ")}</strong>
+          {director && <p><span className="sr-only">{t("director")}</span> {director}</p>}
+          {!!categories?.length && <p>{categories.map(genreName).join(" · ")}</p>}
           {languages && <p>{languages}</p>}
           {index >= 0 && <strong className="personal-rank">{t("yourRank", { number: index + 1 })}
             {reaction && " · " + t(reaction)}</strong>}
-          {!art && gallery && <a className="text-button" target="_blank" rel="noreferrer" href={gallery}>
-            {t("openPosters")} <ExternalLink size={15} />
-          </a>}
-          {movie.source && <a className="text-button" target="_blank" rel="noreferrer" href={movie.source}>
-            {t("movieSource")} <ExternalLink size={15} />
-          </a>}
         </div>
       </div>
       {art && <details className="art-credit">
@@ -228,7 +278,22 @@ export function MovieDetail({ movie, actions, onBack, onRemove, note, onChangeNo
         </button>}
       </div>
       <Reason library={library} movie={movie} />
+      {film && <FilmPreview film={film} />}
       {description && <p className="synopsis">{description}</p>}
+      {!!film?.cast.length && <p className="tmdb-cast">
+        <strong>{filmLabels[language].cast}</strong> {new Intl.ListFormat(language).format(film.cast)}
+      </p>}
+      {(gallery || tmdb || movie.source) && <div className="film-sources">
+        {tmdb && <a className="text-button" target="_blank" rel="noreferrer" href={tmdb}>
+          TMDB <ExternalLink size={15} />
+        </a>}
+        {gallery && <a className="text-button" target="_blank" rel="noreferrer" href={gallery}>
+          {t("openPosters")} <ExternalLink size={15} />
+        </a>}
+        {movie.source && movie.source !== tmdb && <a className="text-button" target="_blank" rel="noreferrer" href={movie.source}>
+          {tmdb ? "Wikidata" : t("movieSource")} <ExternalLink size={15} />
+        </a>}
+      </div>}
       <WatchOptions movie={movie} actions={actions} />
       <div className="film-notes">
         <label htmlFor="note">{t("privateNote")}</label>

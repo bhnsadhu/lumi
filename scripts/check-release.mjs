@@ -47,7 +47,22 @@ try {
     throw new Error("The live account endpoint did not enforce authentication as expected.");
   }
   console.log("Release configuration, API authentication and web and iPhone origins passed.");
+  const catalog = env.VITE_TMDB_ENABLED ?? "false";
+  if (catalog !== "false" && catalog !== "true") throw new Error("VITE_TMDB_ENABLED must be true or false.");
+  if (catalog === "true") {
+    const probe = await fetch(api.href.replace(/\/$/, "") + "/v1/catalog", {
+      method: "POST", signal: AbortSignal.timeout(15_000), redirect: "error",
+      headers: { Origin: "https://lumi.bhanusadhu.com", "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "movies", language: "en", ids: [157336] }),
+    });
+    const film = probe.ok && (await probe.json())?.results?.[0];
+    if (film?.id !== 157336 || !/^\/[A-Za-z0-9_-]{1,100}\.jpg$/.test(film.poster)) {
+      throw new Error("TMDB is enabled but the live catalog could not return a valid Interstellar poster.");
+    }
+    console.log("Catalog returned a valid poster path.");
+  }
   if (process.argv.includes("--build")) {
+    process.env.VITE_TMDB_ENABLED = catalog;
     for (const name of required) process.env[name] = env[name];
     await build();
   }

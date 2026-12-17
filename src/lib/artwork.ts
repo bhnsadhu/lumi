@@ -20,9 +20,14 @@ export function illustratedCell(id: string) { return india.get(id); }
 
 // Open the provider's gallery only on explicit request. These public film
 // numbers come from Wikidata, never from a saved library or an API key.
-export function posterGallery(id: string) {
+export function galleryId(id: string) {
   if (!Object.hasOwn(galleries, id)) return undefined;
   const gallery = galleries[id as keyof typeof galleries];
   if (!Number.isSafeInteger(gallery) || gallery < 1) return undefined;
-  return `https://www.themoviedb.org/movie/${gallery}/images/posters`;
+  return gallery;
+}
+
+export function posterGallery(id: string) {
+  const gallery = galleryId(id);
+  if (gallery) return `https://www.themoviedb.org/movie/${gallery}/images/posters`;
 }

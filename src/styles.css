@@ -398,8 +398,10 @@ main:focus, .dialog-header h2:focus { outline: none; }
 .search-field input { min-height: 50px; flex: 1; outline: none; }
 .search-field:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
 .online-search { display: flex; }
+.search-providers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 10px; }
+.search-providers .button { padding: 8px 10px; overflow-wrap: anywhere; text-wrap: balance; font-size: .88rem; }
+.local-matches { margin: 24px 0 6px; font-size: 1.08rem; }
 #search-disclosure { display: block; font-size: .81rem; color: var(--muted); line-height: 1.4; }
-.search .dialog-body:has(.online-search) { scroll-padding-top: 176px; }
 .search-feedback { margin-top: 6px; color: var(--muted); font-size: .88rem; overflow-wrap: anywhere; }
 .manual-link { display: flex; }
 .manual { display: grid; gap: 14px; margin-top: 16px; }

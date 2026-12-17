@@ -1,5 +1,6 @@
+import { clearTmdbCache, lookupTmdb } from "./tmdb";
 import { clearLanguageCache, rememberLanguages, searchIndex } from "./film-languages";
-import { getMovie, registerMovie, validateMovie, wikidataId, type Movie } from "./movies";
+import { getMovie, registerMovie, tmdbId, validateMovie, wikidataId, type Movie } from "./movies";
 import { clearTitleIds, rememberTitleIds, titleProperties } from "./streaming";
 
 export const onlineSearchEnabled = true;
@@ -15,6 +16,7 @@ export function clearMovieSearchCache(): void {
   for (const request of pending) request.abort();
   cache.clear();
   clearTitleIds();
+  clearTmdbCache();
   clearLanguageCache();
 }
 
@@ -302,12 +304,21 @@ export async function searchMovies(query: string, locale: string, signal?: Abort
 export async function lookupMovies(ids: string[], locale: string, signal?: AbortSignal): Promise<Movie[]> {
   signal?.throwIfAborted();
   const requested = [...new Set(ids.slice(0, candidateLimit))].filter((id) =>
-    typeof id === "string" && (wikidataId.test(id) || (!id.startsWith("custom-") && getMovie(id))));
-  const missing = requested.filter((id) => !getMovie(id));
+    typeof id === "string" && (wikidataId.test(id) || tmdbId.test(id) || (!id.startsWith("custom-") && getMovie(id))));
+  const missing = requested.filter((id) => {
+    const movie = getMovie(id);
+    return !movie || (tmdbId.test(id) && movie.title === "TMDB #" + id.slice(5));
+  });
   if (missing.length) {
     const language = languageCode(locale);
     const found = await cachedMovieRequest(`lookup:${language}:${missing.join(",")}`, signal,
-      (requestSignal) => fetchMovieDetails(missing, language, requestSignal));
+      async (requestSignal) => {
+        const [wiki, tmdb] = await Promise.all([
+          fetchMovieDetails(missing, language, requestSignal),
+          lookupTmdb(missing, language, requestSignal),
+        ]);
+        return [...wiki, ...tmdb];
+      });
     signal?.throwIfAborted();
     found.forEach(registerMovie);
   }
