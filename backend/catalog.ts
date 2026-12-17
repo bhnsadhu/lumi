@@ -164,14 +164,21 @@ export function tmdbCatalog(token: string, send: typeof fetch = fetch) {
       return url;
     }
     if (request.kind === "movies") {
-      const records = await Promise.all([...new Set(request.ids)].map(async (id) => {
+      const records = await Promise.allSettled([...new Set(request.ids)].map(async (id) => {
         const url = endpoint("movie/" + id, { append_to_response: "credits,videos" });
         return lookup(url, signal, 3_600_000, (raw) => {
           const item = film(raw);
           return { results: item?.id === id ? [item] : [] };
         });
       }));
-      return { results: records.flatMap((record) => record.results) };
+      // A single unavailable image or slow detail response should not discard
+      // every other cover. Still report rate limits so the client can back off.
+      const results = records.flatMap((record) => record.status === "fulfilled" ? record.value.results : []);
+      for (const record of records) {
+        if (record.status === "rejected" && (!results.length ||
+            (record.reason instanceof Problem && record.reason.retryAfter))) throw record.reason;
+      }
+      return { results };
     }
 
     const window = recentWindow();

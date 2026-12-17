@@ -218,3 +218,12 @@ test("provider failures, malformed JSON and oversized bodies return an opaque er
   while (responses.length > 1) assert.deepEqual((await request(search, 503)).json, { error: "unavailable" });
   assert.deepEqual((await request(search)).json.results, []);
 });
+
+test("a failed provider connection for one movie keeps the rest of a batch available", async (t) => {
+  const { request } = setup(t, (url) => {
+    if (url.pathname.endsWith("/10")) throw new Error("disconnected");
+    return Response.json(movie);
+  });
+  const { json } = await request(movies(10, 15));
+  assert.deepEqual(json.results, [empty]);
+});
