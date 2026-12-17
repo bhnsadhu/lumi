@@ -9,6 +9,21 @@ import { lookup, MovieRow, type Actions } from "./Common";
 import { Account } from "./Account";
 import { InvitationNotice } from "./SocialFriends";
 
+const credits = {
+  en: {
+    heading: "Credits",
+    sources: "TMDB provides movie details, posters and trailer links. Wikidata also supplies film information.",
+  },
+  es: {
+    heading: "Créditos",
+    sources: "TMDB proporciona fichas, carteles y enlaces a tráileres. Wikidata también aporta datos de las películas.",
+  },
+  fr: {
+    heading: "Crédits",
+    sources: "TMDB fournit des fiches, des affiches et des liens vers les bandes-annonces. Certaines informations sur les films viennent aussi de Wikidata.",
+  },
+};
+
 export function Profile({ actions, onReset, onRestore }: {
   actions: Actions; onReset: () => void; onRestore: (library: Library) => void;
 }) {
@@ -75,6 +90,16 @@ export function Profile({ actions, onReset, onRestore }: {
         <p>{t("homeScreenHint")}</p>
       </section>}
       <p className="privacy">{t("searchPrivacy")}</p>
+      <section className="privacy" aria-labelledby="credits-heading">
+        <div className="title-row">
+          <h2 id="credits-heading">{credits[language].heading}</h2>
+          <a className="text-button" href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer">
+            <img src="/tmdb.svg" alt="TMDB" width="92" />
+          </a>
+        </div>
+        <p>{credits[language].sources}</p>
+        <p lang="en" style={{ marginTop: 8 }}>This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</p>
+      </section>
     </>
   );
 }
